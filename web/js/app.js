@@ -92,10 +92,8 @@ setInterval(render, 5 * 60e3);
 // ---------------- Permisos en vivo ----------------
 function updateRole() {
   if (DEMO || !state.user) return;
-  const owner = (cfg.ownerEmails || []).map((e) => e.toLowerCase()).includes(state.user.email);
   const m = state.members.find((x) => x.id === state.user.email);
-  if (owner) state.role = 'admin';
-  else if (m) state.role = m.role || 'viewer';
+  if (m) state.role = m.role || 'viewer';
   else if (state.members.length) { noAccess(state.user.email); state.ready = false; }
 }
 
@@ -144,15 +142,16 @@ async function boot() {
     if (!u) return loginScreen();
     const email = (u.email || '').toLowerCase();
     const user = { uid: u.uid, email, name: u.displayName || email.split('@')[0], photo: u.photoURL || '' };
-    const owner = (cfg.ownerEmails || []).map((e) => e.toLowerCase()).includes(email);
     let member = null;
     try { member = await fbm.firebaseBackend.getDoc('members', email); } catch (e) { console.warn('member', e.code); }
-    if (!member && owner) {
-      member = { email, name: user.name, role: 'admin', relation: '' };
-      try { await fbm.firebaseBackend.set('members', email, member); } catch (e) { console.error(e); toast('Revisa que tu correo esté en firestore.rules (ver README).', { kind: 'error' }); }
+    if (!member) {
+      // ¿Es la dueña? Solo las reglas de Firestore lo saben (así el correo no queda en la web pública):
+      // si las reglas permiten crear su propio usuario como administradora, lo es.
+      const me = { email, name: user.name, role: 'admin', relation: '' };
+      try { await fbm.firebaseBackend.set('members', email, me); member = me; } catch (e) { console.warn('owner?', e.code); }
     }
     if (!member) return noAccess(email);
-    state.role = owner ? 'admin' : member.role || 'viewer';
+    state.role = member.role || 'viewer';
     fbm.firebaseBackend.set('users', u.uid, { name: user.name, email, photo: user.photo, lastSeen: Date.now() }, { merge: true }).catch(() => {});
     startSync(fbm.firebaseBackend, user, (e) => {
       if (errShown) return; errShown = true;

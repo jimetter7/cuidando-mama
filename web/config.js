@@ -22,8 +22,7 @@ self.APP_CONFIG = {
   // Certificados web push → "Generar par de claves"
   vapidKey: "",
 
-  // Correo(s) Gmail de quien administra. Debe ser el mismo que pongas en firestore.rules
-  ownerEmails: ["tu-correo@gmail.com"],
+  // Quien administra se define SOLO en las reglas de Firestore (no aquí: este archivo es público).
 
   // Nombre que se muestra por defecto (se puede cambiar dentro de la app)
   patientName: "Mamá",

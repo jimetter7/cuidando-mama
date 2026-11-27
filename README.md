@@ -68,7 +68,7 @@ y abre <http://localhost:5173>.
 2. **Authentication** → Comenzar → pestaña *Sign-in method* → **Google** → Habilitar → elige tu correo de asistencia → Guardar.
    Luego en *Settings → Dominios autorizados* → **Agregar dominio** → `TU-USUARIO.github.io`.
 3. **Firestore Database** → Crear base de datos → ubicación **`southamerica-west1` (Santiago)** → modo producción.
-   Ve a la pestaña **Reglas**, borra lo que hay, pega el contenido de [`firestore.rules`](firestore.rules) **cambiando `tu-correo@gmail.com` por tu correo**, y toca **Publicar**.
+   Ve a la pestaña **Reglas**, borra lo que hay, pega el contenido de [`firestore.rules`](firestore.rules) **cambiando ahí mismo `tu-correo@gmail.com` por tu correo**, y toca **Publicar**. (No guardes tu correo en los archivos del repositorio: es público.)
 4. ⚙️ **Configuración del proyecto → General → Tus apps** → ícono web `</>` → nombre "web" (sin Hosting) → **Registrar**. Copia los valores de `firebaseConfig`.
 5. ⚙️ **Configuración del proyecto → Cloud Messaging → Certificados push web → Generar par de claves**. Copia la clave.
 
@@ -79,7 +79,6 @@ Edita [`web/config.js`](web/config.js):
 ```js
 firebase: { apiKey: "...", authDomain: "...", projectId: "...", storageBucket: "...", messagingSenderId: "...", appId: "..." },
 vapidKey: "la clave del paso 2.5",
-ownerEmails: ["tu-correo@gmail.com"],   // el mismo de firestore.rules
 patientName: "Mamá",
 ```
 
@@ -117,7 +116,7 @@ Cada usuario recibirá un correo de Google *"compartió el calendario Salud Mam�
 | Problema | Solución |
 |---|---|
 | "Este dominio no está autorizado" al ingresar | Falta el paso 2.2 (dominios autorizados). |
-| "Aún no tienes acceso" | Esa cuenta no está invitada, o tu correo no está igual en `config.js` y `firestore.rules`. |
+| "Aún no tienes acceso" | Esa cuenta no está invitada. Si eres la dueña, revisa que tu correo esté bien escrito en las reglas publicadas en Firebase (paso 2.3). |
 | "Sin permiso para leer datos" | Revisa que publicaste las reglas del paso 2.3 con tu correo. |
 | En iPhone no aparece "Activar notificaciones" | Debe abrirse desde el ícono de la pantalla de inicio (no desde Safari) y tener iOS 16.4 o superior. |
 | Los avisos llegan unos minutos tarde | Normal: GitHub a veces atrasa las tareas programadas. Para algo crítico, apóyate también en los avisos de Google Calendar. |
