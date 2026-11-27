@@ -9,6 +9,7 @@ export const PREFS = {
   appointments: { label: 'Controles médicos', desc: 'El día anterior y 2 horas antes' },
   exams: { label: 'Exámenes', desc: 'Preparación el día anterior; aviso si falta agendar' },
   therapies: { label: 'Terapias', desc: '1 hora antes de cada visita' },
+  reminders: { label: 'Recordatorios', desc: 'Licencias, trámites, pagos y otros, con la anticipación elegida' },
 };
 
 let installEvt = null;

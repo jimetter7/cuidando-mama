@@ -59,6 +59,14 @@ export function seedDemo(b) {
   L.push({ type: 'avance', date: d(-1), time: '18:00', notes: 'Hoy dijo varias frases completas y se rió con las fotos. 💚', byName: 'Hermana' });
   L.push({ type: 'animo', date: d(-1), time: '20:00', mood: '4', byName: 'Hermana' });
   b.seed('logs', L);
+  const day = (n) => Number(d(n).slice(8));
+  b.seed('reminders', [
+    { id: 'r1', type: 'licencia', title: 'Licencia para cuidar a mamá', startDate: d(-12), days: 15, date: d(2), folio: '12345678', professionalId: 'p4', assignedTo: 'demo@local', advance: 3, repeat: 'none', done: false, notes: 'Llevar copia a la oficina y al COMPIN.' },
+    { id: 'r2', type: 'pago', title: 'Pagar a la kinesióloga', date: d(5), repeat: 'monthly', anchorDay: day(5), advance: 1, assignedTo: 'hermana@gmail.com', done: false },
+    { id: 'r3', type: 'tramite', title: 'Renovar credencial de discapacidad', date: d(-2), advance: 7, repeat: 'none', done: false, notes: 'Pedir hora en el COMPIN.' },
+    { id: 'r4', type: 'vacuna', title: 'Vacuna influenza', date: d(20), time: '10:00', advance: 3, repeat: 'yearly', anchorDay: day(20), done: false, notes: 'En el CESFAM, llevar carnet.' },
+    { id: 'r5', type: 'insumos', title: 'Comprar pañales y guantes', date: d(-6), advance: 1, repeat: 'none', done: true, doneAt: Date.now() - 5 * 864e5, doneBy: 'Hermana' },
+  ]);
   b.seed('emergency', [{ id: 'info', fullName: 'Nombre de ejemplo', rut: '11.111.111-1', bloodType: 'O+', insurance: 'Fonasa B', stroke: 'ACV isquémico (fecha de ejemplo)', diagnoses: 'Hipertensión arterial\nDislipidemia', allergies: 'Penicilina', condition: 'Hemiparesia derecha leve, afasia leve. Camina con andador. Dieta blanda.', hospital: 'Hospital (ejemplo)', contacts: 'Hija 1 +56 9 1234 5678\nHija 2 +56 9 8765 4321' }]);
   b.seed('config', [{ id: 'app', patientName: self.APP_CONFIG?.patientName || 'Mamá' }]);
 }

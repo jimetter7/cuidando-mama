@@ -45,14 +45,14 @@ export function dosesCard(date = today()) {
 }
 
 export function timeline(items, { showDay = true } = {}) {
-  if (!items.length) return html`<div class="card">${empty('calendar', 'Nada agendado', 'En los próximos días no hay controles, exámenes ni terapias.')}</div>`;
+  if (!items.length) return html`<div class="card">${empty('calendar', 'Nada agendado', 'En los próximos días no hay controles, exámenes, terapias ni recordatorios.')}</div>`;
   let last = '';
   return html`<div class="timeline">${items.map((it) => {
     const head = showDay && it.date !== last ? html`<div class="tl-day">${dayLabel(it.date)}</div>` : '';
     last = it.date;
     const t = TYPES[it.type];
     return html`${head}<a class="tl-item c-${t.color}" href="${it.href}">
-      <span class="tl-ic">${ic(t.icon)}</span>
+      <span class="tl-ic">${ic(it.icon || t.icon)}</span>
       <span class="tl-main"><b>${it.title}</b>${it.sub ? html`<small>${it.sub}</small>` : ''}</span>
       <span class="tl-time">${it.time ? it.time : t.label}${it.end ? html`<small>${it.end}</small>` : ''}</span>
     </a>`;
@@ -74,7 +74,8 @@ export function render() {
       ${canEdit() ? html`<div class="quick">
         <button data-action="quick-bp">${ic('activity')}<span>Presión</span></button>
         <button data-action="quick-session">${ic('therapy')}<span>Visita terapia</span></button>
-        <button data-action="quick-appt">${ic('steth')}<span>Nuevo control</span></button>
+        <button data-action="quick-appt">${ic('steth')}<span>Control</span></button>
+        <button data-action="rem-new">${ic('bell')}<span>Recordar</span></button>
         <button data-action="quick-note">${ic('book')}<span>Nota</span></button>
       </div>` : ''}
       ${section('Remedios', dosesCard())}

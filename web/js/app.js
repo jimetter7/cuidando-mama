@@ -14,9 +14,11 @@ import * as pros from './views/pros.js';
 import * as emergency from './views/emergency.js';
 import * as users from './views/users.js';
 import * as settings from './views/settings.js';
+import * as reminders from './views/reminders.js';
 
 const cfg = self.APP_CONFIG || {};
-const DEMO = !cfg.firebase?.apiKey;
+// Modo demo: sin Firebase configurado, o abriendo la dirección con ?demo (datos de ejemplo solo en ese dispositivo)
+const DEMO = !cfg.firebase?.apiKey || new URLSearchParams(location.search).has('demo');
 const app = document.getElementById('app');
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW', e));
@@ -37,6 +39,8 @@ const ROUTES = [
   [/^bitacora(?:\/(.+))?$/, (m) => log.render({ tab: m[1] || 'todo' }), 'mas'],
   [/^profesionales$/, () => pros.render(), 'mas'],
   [/^profesional\/(.+)$/, (m) => pros.renderDetail({ id: m[1] }), 'mas'],
+  [/^recordatorios(?:\/(.+))?$/, (m) => reminders.render({ type: m[1] || 'todos' }), 'mas'],
+  [/^recordatorio\/(.+)$/, (m) => reminders.renderDetail({ id: m[1] }), 'mas'],
   [/^ficha$/, () => emergency.render(), 'mas'],
   [/^usuarios$/, () => users.render(), 'mas'],
   [/^ajustes$/, () => settings.render(), 'mas'],

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { computeReminders } from './lib/reminders.mjs';
 import { zoned, localDate, localTime } from './lib/time.mjs';
-import { apptEvent, therapyEvents, pickupEvents, eventId } from './lib/calendar.mjs';
+import { apptEvent, therapyEvents, pickupEvents, reminderEvents, eventId } from './lib/calendar.mjs';
 
 const TZ = 'America/Santiago';
 // zonas horarias
@@ -57,4 +57,25 @@ assert.equal(te.start.dateTime, '2026-11-27T10:00:00'); // primer viernes desde 
 assert.ok(te.recurrence[0].startsWith('RRULE:FREQ=WEEKLY;BYDAY=FR;UNTIL=20270101T03'));
 assert.equal(Object.keys(pickupEvents(base.medications, ctx))[0], 'pick_2026-11-29');
 assert.match(eventId('appt_x'), /^[0-9a-v]{5,1024}$/);
+
+// Recordatorios varios
+const rems = { ...base, reminders: [
+  { id: 'r1', type: 'licencia', title: 'Licencia', startDate: '2026-11-20', days: 10, date: '2026-11-29', advance: 3, done: false },
+  { id: 'r2', type: 'pago', title: 'Isapre', date: '2026-11-28', time: '12:00', advance: 1, done: false },
+  { id: 'r3', type: 'otro', title: 'Hecho', date: '2026-11-27', advance: 0, done: true },
+] };
+const rk = (now) => computeReminders(rems, now, TZ).map((r) => r.key);
+assert.ok(rk(at('2026-11-26', '10:05')).includes('rem:r1:2026-11-29:3'));      // licencia: 3 días antes a las 10:00
+assert.ok(rk(at('2026-11-27', '10:05')).includes('rem:r2:2026-11-28:1'));      // pago: 1 día antes
+assert.ok(rk(at('2026-11-28', '11:05')).includes('rem:r2:2026-11-28:0'));      // el mismo día, 1 h antes
+assert.ok(rk(at('2026-11-29', '09:05')).includes('rem:r1:2026-11-29:0'));
+assert.ok(rk(at('2026-11-30', '10:05')).includes('rem:r1:2026-11-29:late'));   // día siguiente si no se marcó
+assert.ok(!rk(at('2026-11-27', '09:05')).some((k) => k.startsWith('rem:r3')));  // los hechos no avisan
+const lic = computeReminders(rems, at('2026-11-26', '10:05'), TZ).find((r) => r.key === 'rem:r1:2026-11-29:3');
+assert.equal(lic.title, '📄 La licencia termina en 3 días');
+const re = reminderEvents(rems.reminders, ctx);
+assert.deepEqual(re.rem_r1.start, { date: '2026-11-20' });
+assert.deepEqual(re.rem_r1.end, { date: '2026-11-30' });
+assert.equal(re.rem_r2.start.dateTime, '2026-11-28T12:00:00');
+assert.ok(re.rem_r3.summary.startsWith('✓'));
 console.log('✅ Todas las pruebas pasaron');

@@ -1,10 +1,13 @@
 import { html, ic, initials } from '../ui.js';
 import { state, isAdmin, patientName } from '../store.js';
 import { ROLES } from './users.js';
+import { remStatus } from '../domain.js';
 
 export function render() {
   const pend = state.exams.filter((e) => e.status === 'pendiente').length;
+  const remPend = state.reminders.filter((r) => ['late', 'soon'].includes(remStatus(r).key)).length;
   const tiles = [
+    { href: '#/recordatorios', icon: 'bell', c: 'rem', t: 'Recordatorios', s: remPend ? `${remPend} pendiente${remPend > 1 ? 's' : ''} pronto` : 'Licencias, trámites, pagos' },
     { href: '#/bitacora', icon: 'book', c: 'log', t: 'Bitácora', s: 'Presión, ánimo, avances' },
     { href: '#/ficha', icon: 'idcard', c: 'danger', t: 'Ficha de emergencia', s: 'Para urgencias, imprimible' },
     { href: '#/profesionales', icon: 'users', c: 'appt', t: 'Profesionales', s: `${state.professionals.length} contactos` },

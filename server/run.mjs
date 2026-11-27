@@ -7,7 +7,7 @@ import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
 import { computeReminders } from './lib/reminders.mjs';
-import { calendarClient, apptEvent, examEvent, therapyEvents, pickupEvents, upsert, remove } from './lib/calendar.mjs';
+import { calendarClient, apptEvent, examEvent, therapyEvents, pickupEvents, reminderEvents, upsert, remove } from './lib/calendar.mjs';
 import { localDate, addDays } from './lib/time.mjs';
 
 const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
@@ -31,18 +31,18 @@ async function main() {
   const patientName = appCfg.data()?.patientName || 'Mamá';
   const S = serverCfg.data() || {};
 
-  const [medications, therapies, professionals, members, users, tokens, apptsSoon, exams, doseLogs, sessions] = await Promise.all([
-    all('medications'), all('therapies'), all('professionals'), all('members'), all('users'), all('pushTokens'),
+  const [medications, therapies, professionals, members, users, tokens, reminders, apptsSoon, exams, doseLogs, sessions] = await Promise.all([
+    all('medications'), all('therapies'), all('professionals'), all('members'), all('users'), all('pushTokens'), all('reminders'),
     where('appointments', 'date', '>=', addDays(today, -1)),
     where('exams', 'status', 'in', ['pendiente', 'agendado']),
     where('doseLogs', 'date', '>=', addDays(today, -1)),
     where('sessions', 'date', '>=', addDays(today, -1)),
   ]);
-  log(`📅 ${today} · ${medications.length} remedios · ${therapies.length} terapias · ${apptsSoon.length} controles próximos · ${tokens.length} dispositivos`);
+  log(`📅 ${today} · ${medications.length} remedios · ${therapies.length} terapias · ${apptsSoon.length} controles próximos · ${reminders.length} recordatorios · ${tokens.length} dispositivos`);
 
   // =============== 1) NOTIFICACIONES ===============
   try {
-    const due = computeReminders({ medications, therapies, appointments: apptsSoon, exams, doseLogs, sessions, professionals, members, patientName }, now, TZ);
+    const due = computeReminders({ medications, therapies, appointments: apptsSoon, exams, doseLogs, sessions, professionals, members, reminders, patientName }, now, TZ);
     if (due.length && tokens.length) {
       const refs = due.map((r) => db.doc(`notifSent/${r.key.replace(/\//g, '-')}`));
       const sent = await db.getAll(...refs);
@@ -135,11 +135,11 @@ async function main() {
       if (map[key]) { await remove(cal, calendarId, key, map, log); changes++; }
       await db.doc(`deletions/${d.id}`).delete();
     }
-    // Terapias y retiros: se recalculan completos (son pocos)
-    const desired = { ...pickupEvents(medications, ctx) };
+    // Terapias, retiros y recordatorios: se recalculan completos (son pocos)
+    const desired = { ...pickupEvents(medications, ctx), ...reminderEvents(reminders, ctx) };
     for (const t of therapies) Object.assign(desired, therapyEvents(t, ctx));
     for (const [key, ev] of Object.entries(desired)) changes += await upsert(cal, calendarId, key, ev, map, log);
-    for (const key of Object.keys(map)) if ((key.startsWith('ther_') || key.startsWith('pick_')) && !desired[key]) { await remove(cal, calendarId, key, map, log); changes++; }
+    for (const key of Object.keys(map)) if ((key.startsWith('ther_') || key.startsWith('pick_') || key.startsWith('rem_')) && !desired[key]) { await remove(cal, calendarId, key, map, log); changes++; }
 
     await mapRef.set({ entries: map });
     upd.wm = wm; upd.lastCalendarSync = Timestamp.now(); upd.calendarError = FieldValue.delete();

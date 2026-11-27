@@ -190,7 +190,7 @@ export function renderExam({ id }) {
 // ================= Agenda (todo junto, 30 días) =================
 function agendaBody() {
   const items = upcoming(today(), 30);
-  return html`<p class="lead">Controles, exámenes, terapias y retiros de los próximos 30 días.</p>${timeline(items)}`;
+  return html`<p class="lead">Controles, exámenes, terapias, retiros y recordatorios de los próximos 30 días.</p>${timeline(items)}`;
 }
 
 // ================= Pestaña "Citas" =================

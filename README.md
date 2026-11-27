@@ -20,10 +20,11 @@ App familiar para organizar todo lo médico de mamá después del ACV: remedios,
 | **Citas → Exámenes** | Por agendar (con fecha límite) → agendado → realizado/resultado. Preparación (ayuno, etc.) y fotos de la orden/resultado. |
 | **Terapias** | Kine, fono, TO… con la profesional, días y horario. **Registro de cada visita** (llegó, se fue, qué trabajaron) y **resumen mensual de lo que se debe** si es particular. |
 | **Bitácora** | Presión (con gráfico), glucosa, peso, ánimo, caídas, avances y notas. Ideal para mostrar en el control con el neurólogo. |
+| **Recordatorios** | Licencias médicas (calcula cuándo terminan y avisa antes para renovarlas), trámites, pagos, recetas, vacunas, compras u otros. Se pueden repetir cada semana, mes o año, y cada uno elige con cuánta anticipación avisar. |
 | **Ficha de emergencia** | Diagnósticos, ACV, alergias, grupo sanguíneo, previsión, remedios actuales (automático) y contactos. Imprimible. |
 | **Profesionales** | Directorio con llamar/WhatsApp. Se agregan solos al escribirlos en cualquier formulario. |
 | **Usuarios** | Invitas por correo Gmail con permiso **Administrador**, **Editor** o **Solo lectura**. |
-| **Avisos push** | Hora de los remedios, dosis sin marcar, retiro (2 días antes y el mismo día), control (día anterior y 2 h antes), examen + preparación, terapia (1 h antes) y "registra la visita". Cada persona elige cuáles recibir. |
+| **Avisos push** | Hora de los remedios, dosis sin marcar, retiro (2 días antes y el mismo día), control (día anterior y 2 h antes), examen + preparación, terapia (1 h antes), "registra la visita" y recordatorios (con la anticipación elegida, el mismo día y al día siguiente si no se marcó). Cada persona elige cuáles recibir. |
 | **Google Calendar** | Calendario compartido **"Salud Mamá"** que se llena solo. Aparece en el Google Calendar de cada usuario. |
 
 ## Cómo funciona
@@ -48,7 +49,14 @@ Sin configurar nada, la app funciona con datos de ejemplo guardados solo en tu c
 node tools/serve.mjs
 ```
 
-y abre <http://localhost:5173>.
+y abre <http://localhost:5173>. Si Firebase ya está configurado, abre <http://localhost:5173/?demo> para ver los datos de ejemplo sin tocar los reales (también funciona en la dirección publicada, agregando `?demo`).
+
+## Hacer cambios o agregar funciones
+
+1. Abre Claude Code en esta carpeta y pide el cambio en palabras simples (por ejemplo: *"agrega un recordatorio para…"*).
+2. Claude lo programa y lo prueba en modo demo (`?demo`), sin tocar los datos reales.
+3. Cuando te parezca bien, Claude lo sube a GitHub: en 1–2 minutos la web se actualiza sola y los celulares toman la versión nueva al abrir la app.
+4. Si el cambio agrega un tipo de dato nuevo, también hay que actualizar las **reglas de Firestore** (paso 2.3) con el archivo `firestore.rules` y tu correo.
 
 ---
 

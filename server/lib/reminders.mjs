@@ -104,5 +104,31 @@ export function computeReminders(data, now, tz) {
       }
     }
   }
+  // ---- Recordatorios varios (licencias, trámites, pagos…) ----
+  for (const r of data.reminders || []) {
+    if (r.done || !r.date) continue;
+    const em = REM_EMOJI[r.type] || '🔔';
+    const name = r.title || REM_LABEL[r.type] || 'Recordatorio';
+    const lic = r.type === 'licencia';
+    const url = `./#/recordatorio/${r.id}`;
+    const who = r.assignedTo ? (data.members || []).find((m) => m.id === r.assignedTo)?.name || '' : '';
+    const extra = [who && `Se encarga: ${who}`, r.notes].filter(Boolean).join('\n');
+    const adv = Math.max(0, Number(r.advance) || 0);
+    for (const n of [...new Set([adv, 0])]) {
+      const at = n === 0 ? (r.time ? zoned(r.date, r.time, tz) - 3600e3 : zoned(r.date, '09:00', tz)) : zoned(addDays(r.date, -n), '10:00', tz);
+      const when = n === 0 ? 'hoy' : n === 1 ? 'mañana' : `en ${n} días`;
+      add(lic
+        ? { key: `rem:${r.id}:${r.date}:${n}`, at, category: 'reminders', url,
+          title: `${em} La licencia termina ${when}`, body: `${name} · ${fmtDate(r.date)}. Si hay que renovarla, pide la nueva a tiempo.${extra ? '\n' + extra : ''}` }
+        : { key: `rem:${r.id}:${r.date}:${n}`, at, category: 'reminders', url,
+          title: `${em} ${when[0].toUpperCase() + when.slice(1)}: ${name}`, body: [n ? fmtDate(r.date) + (r.time ? ' a las ' + r.time : '') : r.time && `A las ${r.time}`, extra].filter(Boolean).join('\n') || 'Toca para ver el detalle.' });
+    }
+    add({ key: `rem:${r.id}:${r.date}:late`, at: zoned(addDays(r.date, 1), '10:00', tz), category: 'reminders', url,
+      title: lic ? `${em} Ayer terminó la licencia` : `${em} ¿Se hizo? ${name}`,
+      body: lic ? `${name}. Si se renovó, agrega la nueva licencia en la app; si no, márcala como gestionada.` : `Era para el ${fmtDate(r.date)}. Márcalo como hecho en la app (o cambia la fecha).` });
+  }
   return out;
 }
+
+export const REM_EMOJI = { licencia: '📄', tramite: '🗂️', pago: '💳', receta: '📝', vacuna: '💉', insumos: '🛒', otro: '🔔' };
+export const REM_LABEL = { licencia: 'Licencia médica', tramite: 'Trámite', pago: 'Pago', receta: 'Receta / orden', vacuna: 'Vacuna', insumos: 'Compras / insumos', otro: 'Recordatorio' };

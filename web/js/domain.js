@@ -1,6 +1,6 @@
 // Reglas del dominio: qué toca hoy, qué viene, qué está atrasado.
 import { state, proName, byId } from './store.js';
-import { today, addDays, diffDays, weekday, toMin, nowTime } from './dates.js';
+import { today, addDays, diffDays, weekday, toMin, nowTime, fmt } from './dates.js';
 
 export const TYPES = {
   med: { label: 'Medicamento', color: 'med', icon: 'pill' },
@@ -9,7 +9,45 @@ export const TYPES = {
   exam: { label: 'Examen', color: 'exam', icon: 'flask' },
   ther: { label: 'Terapia', color: 'ther', icon: 'therapy' },
   log: { label: 'Bitácora', color: 'log', icon: 'book' },
+  rem: { label: 'Recordatorio', color: 'rem', icon: 'bell' },
 };
+
+// ---------- Recordatorios varios ----------
+export const REM_TYPES = {
+  licencia: { label: 'Licencia médica', icon: 'doc', ph: 'Ej. Licencia de mamá, licencia para cuidarla' },
+  tramite: { label: 'Trámite', icon: 'folder', ph: 'Ej. Renovar credencial de discapacidad, COMPIN' },
+  pago: { label: 'Pago', icon: 'wallet', ph: 'Ej. Pagar Isapre, cuota de la cuidadora' },
+  receta: { label: 'Receta / orden', icon: 'edit', ph: 'Ej. Renovar receta retenida, pedir orden' },
+  vacuna: { label: 'Vacuna', icon: 'syringe', ph: 'Ej. Vacuna influenza' },
+  insumos: { label: 'Compras / insumos', icon: 'cart', ph: 'Ej. Comprar pañales, guantes, suplemento' },
+  otro: { label: 'Otro', icon: 'bell', ph: 'Ej. Llamar al CESFAM' },
+};
+export const remType = (r) => REM_TYPES[r.type] || REM_TYPES.otro;
+export const REPEAT = { none: 'No se repite', weekly: 'Cada semana', monthly: 'Cada mes', yearly: 'Cada año' };
+export const ADVANCE = { 0: 'El mismo día', 1: '1 día antes', 3: '3 días antes', 7: '1 semana antes', 14: '2 semanas antes' };
+
+/** Siguiente fecha de un recordatorio que se repite (los meses cortos usan su último día). */
+export function nextDate(date, repeat, anchorDay) {
+  if (repeat === 'weekly') return addDays(date, 7);
+  const [y, m] = date.split('-').map(Number);
+  const day = anchorDay || Number(date.slice(8));
+  const [ny, nm] = repeat === 'yearly' ? [y + 1, m] : repeat === 'monthly' ? (m === 12 ? [y + 1, 1] : [y, m + 1]) : [y, m];
+  if (ny === y && nm === m) return date;
+  const last = new Date(ny, nm, 0).getDate();
+  return `${ny}-${String(nm).padStart(2, '0')}-${String(Math.min(day, last)).padStart(2, '0')}`;
+}
+export const licenseEnd = (r) => (r.startDate && r.days > 0 ? addDays(r.startDate, r.days - 1) : '');
+export const remDate = (r) => (r.type === 'licencia' && licenseEnd(r)) || r.date || '';
+export function remStatus(r) {
+  const date = remDate(r);
+  if (r.done) return { key: 'done', level: 'ok', label: 'Hecho' };
+  if (!date) return { key: 'nodate', level: '', label: 'Sin fecha' };
+  const d = diffDays(today(), date);
+  if (d < 0) return { key: 'late', level: 'danger', label: 'Atrasado', days: d };
+  if (d <= Math.max(Number(r.advance) || 0, 1)) return { key: 'soon', level: 'warn', label: d === 0 ? 'Hoy' : d === 1 ? 'Mañana' : `En ${d} días`, days: d };
+  return { key: 'next', level: 'info', label: `En ${d} días`, days: d };
+}
+export const remTitle = (r) => r.title || remType(r).label;
 
 export const APPT_STATUS = { programado: 'Programado', realizado: 'Realizado', cancelado: 'Cancelado' };
 export const EXAM_STATUS = { pendiente: 'Por agendar', agendado: 'Agendado', realizado: 'Realizado', resultado: 'Con resultado' };
@@ -75,6 +113,11 @@ export function upcoming(from = today(), days = 14) {
   for (const [date, meds] of Object.entries(pick)) {
     out.push({ type: 'pickup', date, title: 'Retirar medicamentos', sub: meds.map((m) => m.name).join(', '), href: '#/remedios' });
   }
+  for (const r of state.reminders || []) {
+    const date = remDate(r);
+    if (r.done || !date || date < from || date > to) continue;
+    out.push({ type: 'rem', icon: remType(r).icon, date, time: r.time, title: r.type === 'licencia' ? `Termina: ${remTitle(r)}` : remTitle(r), sub: [remType(r).label, r.repeat && r.repeat !== 'none' ? REPEAT[r.repeat] : ''].filter(Boolean).join(' · '), href: `#/recordatorio/${r.id}` });
+  }
   return out.sort((a, b) => (a.date + (a.time || '00:00')).localeCompare(b.date + (b.time || '00:00')));
 }
 
@@ -94,6 +137,12 @@ export function alerts() {
   if (pend.length) {
     const urgent = pend.filter((e) => e.dueBy && diffDays(t, e.dueBy) <= 14);
     out.push({ level: urgent.length ? 'warn' : 'info', icon: 'flask', title: `${pend.length} examen${pend.length > 1 ? 'es' : ''} por agendar`, text: pend.map((e) => e.name).join(', '), href: '#/citas/examenes' });
+  }
+  const rems = (state.reminders || []).map((r) => ({ r, s: remStatus(r) }));
+  const lateR = rems.filter((x) => x.s.key === 'late');
+  if (lateR.length) out.push({ level: 'danger', icon: 'bell', title: lateR.length === 1 ? `Atrasado: ${remTitle(lateR[0].r)}` : `${lateR.length} recordatorios atrasados`, text: lateR.length === 1 ? `Era para el ${fmt(remDate(lateR[0].r))}. Márcalo como hecho o cambia la fecha.` : lateR.map((x) => remTitle(x.r)).join(', '), href: lateR.length === 1 ? `#/recordatorio/${lateR[0].r.id}` : '#/recordatorios' });
+  for (const { r, s } of rems.filter((x) => x.s.key === 'soon').sort((a, b) => a.s.days - b.s.days).slice(0, 3)) {
+    out.push({ level: 'warn', icon: remType(r).icon, title: r.type === 'licencia' ? `${remTitle(r)}: termina ${s.label.toLowerCase()}` : `${s.label}: ${remTitle(r)}`, text: [remType(r).label, r.time, r.notes].filter(Boolean).join(' · '), href: `#/recordatorio/${r.id}` });
   }
   // Dosis de hoy que ya pasaron hace más de 1 hora y no se marcaron
   const now = toMin(nowTime());

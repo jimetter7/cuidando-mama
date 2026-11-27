@@ -4,9 +4,10 @@
 import crypto from 'node:crypto';
 import { JWT } from 'google-auth-library';
 import { addDays, weekday, toMin, fromMin, zoned } from './time.mjs';
+import { REM_EMOJI, REM_LABEL } from './reminders.mjs';
 
 const API = 'https://www.googleapis.com/calendar/v3';
-const COLORS = { appt: '9', exam: '3', ther: '6', pick: '10' };
+const COLORS = { appt: '9', exam: '3', ther: '6', pick: '10', rem: '7' };
 const BYDAY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 
 export function calendarClient(serviceAccount) {
@@ -90,6 +91,24 @@ export function pickupEvents(meds, ctx) {
       description: lines([...new Set(list.map((m) => m.pickupNotes).filter(Boolean))].join('. ') && `Llevar: ${[...new Set(list.map((m) => m.pickupNotes).filter(Boolean))].join('. ')}`, ctx.link('#/remedios')),
       colorId: COLORS.pick, start: { date }, end: { date: addDays(date, 1) },
     };
+  }
+  return out;
+}
+
+/** Recordatorios varios: un evento por recordatorio (la licencia ocupa todos sus días). */
+export function reminderEvents(list, ctx) {
+  const out = {};
+  for (const r of list) {
+    if (!r.date) continue;
+    const name = r.title || REM_LABEL[r.type] || 'Recordatorio';
+    const em = REM_EMOJI[r.type] || '🔔';
+    const done = r.done ? '✓ ' : '';
+    const base = { location: '', colorId: COLORS.rem, description: lines(r.notes, r.assignedTo && `Se encarga: ${ctx.memberName(r.assignedTo)}`, ctx.link(`#/recordatorio/${r.id}`)) };
+    if (r.type === 'licencia' && r.startDate && r.startDate <= r.date) {
+      out[`rem_${r.id}`] = { ...base, summary: `${done}${em} ${name}${r.days ? ` (${r.days} días)` : ''}`, start: { date: r.startDate }, end: { date: addDays(r.date, 1) } };
+    } else {
+      out[`rem_${r.id}`] = { ...base, summary: `${done}${em} ${name}`, ...timed(r.date, r.time, null, 30, ctx.tz) };
+    }
   }
   return out;
 }

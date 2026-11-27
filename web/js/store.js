@@ -6,7 +6,7 @@ export const state = {
   user: null,          // { uid, email, name, photo }
   role: 'viewer',      // admin | editor | viewer
   members: [], professionals: [], medications: [], doseLogs: [], therapies: [], sessions: [],
-  appointments: [], exams: [], logs: [],
+  appointments: [], exams: [], logs: [], reminders: [],
   emergency: {}, appConfig: {}, serverConfig: {}, me: {},
   ready: false,
 };
@@ -22,7 +22,7 @@ export function startSync(backend, user, onError) {
   stopSync();
   const L = (col, opts, key = col) => unsubs.push(backend.listen(col, opts, (list) => { state[key] = list; emit(); }, onError));
   const D = (col, id, key) => unsubs.push(backend.listenDoc(col, id, (d) => { state[key] = d || {}; emit(); }, onError));
-  L('members'); L('professionals'); L('medications'); L('therapies'); L('appointments'); L('exams');
+  L('members'); L('professionals'); L('medications'); L('therapies'); L('appointments'); L('exams'); L('reminders');
   L('doseLogs', { where: ['date', '>=', addDays(today(), -35)] });
   L('sessions', { where: ['date', '>=', addDays(today(), -400)] });
   L('logs', { where: ['date', '>=', addDays(today(), -400)] });
