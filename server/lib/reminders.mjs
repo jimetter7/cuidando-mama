@@ -104,6 +104,22 @@ export function computeReminders(data, now, tz) {
       }
     }
   }
+  // ---- Días de terapia por especialidad: "¿con quién tuvo kine hoy?" si nadie lo registró ----
+  const norm = (s) => (s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  for (const p of data.therapyPlans || []) {
+    if (p.active === false) continue;
+    const ids = new Set(data.therapies.filter((t) => norm(t.type) === norm(p.type)).map((t) => t.id));
+    for (const date of days.slice(0, 2)) { // ayer y hoy
+      if (!(p.days || []).map(Number).includes(weekday(date)) || (p.startDate && p.startDate > date)) continue;
+      const answered = (data.sessions || []).some((s) => s.date === date && (s.planId === p.id || ids.has(s.therapyId)));
+      if (answered) continue;
+      const who = data.therapies.filter((t) => t.active !== false && ids.has(t.id)).map((t) => t.label || proName(t.professionalId)).filter(Boolean);
+      add({ key: `plan:${p.id}:${date}`, at: zoned(date, p.askAt || '19:00', tz), category: 'therapies', url: './#/terapias',
+        title: `🧑‍⚕️ ¿Con quién tuvo ${(p.type || 'terapia').toLowerCase()} hoy?`,
+        body: `${who.length ? who.join(', ') + ' u otra persona.' : ''} Márcalo en la app, o "Hoy no le tocaba".`.trim() });
+    }
+  }
+
   // ---- Recordatorios varios (licencias, trámites, pagos…) ----
   for (const r of data.reminders || []) {
     if (r.done || !r.date) continue;

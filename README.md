@@ -18,7 +18,7 @@ App familiar para organizar todo lo médico de mamá después del ACV: remedios,
 | **Citas → Agenda** | Todo junto: controles, exámenes, terapias y retiros de los próximos 30 días. |
 | **Citas → Controles** | Fecha, hora, especialidad, profesional, lugar, motivo, quién acompaña, indicaciones del médico. "Agendar próximo" copia los datos. |
 | **Citas → Exámenes** | Por agendar (con fecha límite) → agendado → realizado/resultado. Preparación (ayuno, etc.) y fotos de la orden/resultado. |
-| **Terapias** | Kine, fono, TO… con la profesional, días y horario. **Registro de cada visita** (llegó, se fue, qué trabajaron) y **resumen mensual de lo que se debe** si es particular. |
+| **Terapias** | Por especialidad (kine, fono, TO…), cada una con sus opciones: por ejemplo "María Ignacia" (particular) y "Kine del consultorio". Defines qué días le toca (ej. lunes a viernes) y la app pregunta **"¿Con quién tuvo kinesiología hoy?"**: tocas la opción o **"Hoy no le tocaba"**. Si nadie responde, llega un aviso a la hora elegida. También: registro de cada visita (llegó, se fue, qué trabajaron) y **resumen mensual de lo que se debe** si es particular. |
 | **Bitácora** | Presión (con gráfico), glucosa, peso, ánimo, caídas, avances y notas. Ideal para mostrar en el control con el neurólogo. |
 | **Recordatorios** | Licencias médicas (calcula cuándo terminan y avisa antes para renovarlas), trámites, pagos, recetas, vacunas, compras u otros. Se pueden repetir cada semana, mes o año, y cada uno elige con cuánta anticipación avisar. |
 | **Ficha de emergencia** | Diagnósticos, ACV, alergias, grupo sanguíneo, previsión, remedios actuales (automático) y contactos. Imprimible. |

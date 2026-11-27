@@ -78,4 +78,14 @@ assert.deepEqual(re.rem_r1.start, { date: '2026-11-20' });
 assert.deepEqual(re.rem_r1.end, { date: '2026-11-30' });
 assert.equal(re.rem_r2.start.dateTime, '2026-11-28T12:00:00');
 assert.ok(re.rem_r3.summary.startsWith('✓'));
+
+// Planes de terapia ("le toca kine de lunes a viernes")
+const plans = { ...base, therapies: [...base.therapies, { id: 't9', type: 'kinesiologia', label: 'Kine del consultorio' }],
+  therapyPlans: [{ id: 'pl1', type: 'Kinesiología', days: [1, 2, 3, 4, 5], askAt: '19:00', startDate: '2026-11-20' }] };
+const pk = (now, d = plans) => computeReminders(d, now, TZ).map((r) => r.key);
+assert.ok(pk(at('2026-11-26', '19:05')).includes('plan:pl1:2026-11-26'));                    // jueves sin registrar
+assert.ok(!pk(at('2026-11-28', '19:05')).includes('plan:pl1:2026-11-28'));                   // sábado: no le toca
+assert.ok(!pk(at('2026-11-26', '19:05'), { ...plans, sessions: [{ therapyId: 't9', date: '2026-11-26' }] }).includes('plan:pl1:2026-11-26'));
+assert.ok(!pk(at('2026-11-26', '19:05'), { ...plans, sessions: [{ planId: 'pl1', date: '2026-11-26', status: 'sinterapia' }] }).includes('plan:pl1:2026-11-26'));
+assert.ok(computeReminders(plans, at('2026-11-26', '19:05'), TZ).find((r) => r.key === 'plan:pl1:2026-11-26').body.includes('Kine del consultorio'));
 console.log('✅ Todas las pruebas pasaron');

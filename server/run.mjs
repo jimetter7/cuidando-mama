@@ -31,8 +31,8 @@ async function main() {
   const patientName = appCfg.data()?.patientName || 'Mamá';
   const S = serverCfg.data() || {};
 
-  const [medications, therapies, professionals, members, users, tokens, reminders, apptsSoon, exams, doseLogs, sessions] = await Promise.all([
-    all('medications'), all('therapies'), all('professionals'), all('members'), all('users'), all('pushTokens'), all('reminders'),
+  const [medications, therapies, professionals, members, users, tokens, reminders, therapyPlans, apptsSoon, exams, doseLogs, sessions] = await Promise.all([
+    all('medications'), all('therapies'), all('professionals'), all('members'), all('users'), all('pushTokens'), all('reminders'), all('therapyPlans'),
     where('appointments', 'date', '>=', addDays(today, -1)),
     where('exams', 'status', 'in', ['pendiente', 'agendado']),
     where('doseLogs', 'date', '>=', addDays(today, -1)),
@@ -42,7 +42,7 @@ async function main() {
 
   // =============== 1) NOTIFICACIONES ===============
   try {
-    const due = computeReminders({ medications, therapies, appointments: apptsSoon, exams, doseLogs, sessions, professionals, members, reminders, patientName }, now, TZ);
+    const due = computeReminders({ medications, therapies, appointments: apptsSoon, exams, doseLogs, sessions, professionals, members, reminders, therapyPlans, patientName }, now, TZ);
     if (due.length && tokens.length) {
       const refs = due.map((r) => db.doc(`notifSent/${r.key.replace(/\//g, '-')}`));
       const sent = await db.getAll(...refs);

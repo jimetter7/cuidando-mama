@@ -493,3 +493,31 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); box-sh
 .li .btn.sm { flex: none; }
 @media (max-width: 420px) { .segmented .ic { display: none; } .segmented a { font-size: 15px; } }
 @media (min-width: 480px) { .month-sum { grid-template-columns: repeat(4, 1fr); } }
+
+/* ---------- Terapias: pregunta diaria y especialidades ---------- */
+.ask { border: 1.5px solid var(--cs); }
+.ask-head { display: flex; gap: 12px; align-items: center; }
+.ask-head .li-ic { background: var(--cs); color: var(--c); }
+.ask-head b { display: block; font-size: 16.5px; line-height: 1.3; }
+.ask-head small { color: var(--muted); }
+.ask-opts { display: grid; gap: 8px; margin-top: 14px; }
+.opt { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 9px 12px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--surface); color: inherit; font: inherit; text-align: left; cursor: pointer; transition: transform .1s, border-color .15s; }
+.opt:active { transform: scale(.98); border-color: var(--c, var(--primary)); }
+.opt:disabled { opacity: .5; }
+.opt b { display: block; font-size: 15.5px; }
+.opt small { display: block; color: var(--muted); font-size: 13px; }
+.opt.add { border-style: dashed; color: var(--primary); }
+.opt.add .ic { width: 22px; height: 22px; margin: 0 10px; }
+.opt.add b { color: var(--primary); }
+.opt.skip { justify-content: center; min-height: 48px; border-color: transparent; background: var(--surface-2); color: var(--muted); font-weight: 700; }
+.avatar.sm { width: 38px; height: 38px; font-size: 14px; }
+.spec { margin: 22px 0 8px; }
+.spec-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; margin: 0 4px 10px; }
+.spec-head h2 { margin: 0; font-size: 19px; }
+.spec-head p { margin: 2px 0 0; display: flex; align-items: center; gap: 5px; }
+.spec-head p .ic { width: 15px; height: 15px; }
+.spec-head .chip-btn { min-height: 36px; font-size: 13.5px; flex: none; }
+.spec > .add-row { width: 100%; }
+.weekdays { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.wd { min-height: 46px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--surface); color: inherit; font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; }
+.wd.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }

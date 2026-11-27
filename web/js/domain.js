@@ -81,7 +81,40 @@ export function pickupStatus(m) {
 }
 
 // ---------- Terapias ----------
-export const therapyTitle = (t) => `${t.type || 'Terapia'}${t.professionalId ? ' · ' + proName(t.professionalId) : ''}`;
+export const therapyWho = (t) => t.label || proName(t.professionalId) || '';
+export const therapyTitle = (t) => `${t.type || 'Terapia'}${therapyWho(t) ? ' · ' + therapyWho(t) : ''}`;
+
+// ---------- Planes por especialidad ("le toca kine de lunes a viernes") ----------
+export const normType = (s) => (s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+export const planOn = (p, date) => p.active !== false && (p.days || []).map(Number).includes(weekday(date)) && !(p.startDate && p.startDate > date);
+export const planItems = (p) => state.therapies.filter((t) => t.active !== false && normType(t.type) === normType(p.type));
+export const planSkipId = (date, planId) => `${date}_plan_${planId}`;
+export const planOf = (type) => (state.therapyPlans || []).find((p) => normType(p.type) === normType(type));
+/** Sesiones de ese día que responden al plan (una visita de cualquiera de sus opciones, o "no le tocaba"). */
+export function planAnswers(p, date) {
+  const ids = new Set(state.therapies.filter((t) => normType(t.type) === normType(p.type)).map((t) => t.id));
+  return state.sessions.filter((s) => s.date === date && (s.planId === p.id || ids.has(s.therapyId)));
+}
+/** Días (de hoy hacia atrás) en que le tocaba terapia y nadie registró nada. */
+export function pendingPlanDays(back = 7) {
+  const out = [];
+  const t = today();
+  for (let i = 0; i <= back; i++) {
+    const date = addDays(t, -i);
+    for (const p of state.therapyPlans || []) if (planOn(p, date) && !planAnswers(p, date).length) out.push({ plan: p, date });
+  }
+  return out;
+}
+const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+export function daysText(days = []) {
+  const s = [...new Set(days.map(Number))].sort((a, b) => DAY_ORDER.indexOf(a) - DAY_ORDER.indexOf(b));
+  const key = s.join(',');
+  if (key === '1,2,3,4,5') return 'de lunes a viernes';
+  if (key === '1,2,3,4,5,6') return 'de lunes a sábado';
+  if (s.length === 7) return 'todos los días';
+  if (!s.length) return 'sin días definidos';
+  return s.map((d) => ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'][d]).join(', ');
+}
 export function therapyOn(t, date) {
   if (t.active === false) return [];
   if (t.startDate && t.startDate > date) return [];
@@ -104,8 +137,17 @@ export function upcoming(from = today(), days = 14) {
     out.push({ type: 'exam', date: e.scheduledDate, time: e.scheduledTime, title: e.name, sub: [e.place, e.preparation ? 'Requiere preparación' : ''].filter(Boolean).join(' · '), href: `#/examen/${e.id}` });
   }
   for (let d = from; d <= to; d = addDays(d, 1)) {
+    const fixed = new Set();
     for (const t of state.therapies) for (const s of therapyOn(t, d)) {
-      out.push({ type: 'ther', date: d, time: s.start, end: s.end, title: t.type || 'Terapia', sub: proName(t.professionalId), href: `#/terapia/${t.id}` });
+      fixed.add(normType(t.type));
+      out.push({ type: 'ther', date: d, time: s.start, end: s.end, title: t.type || 'Terapia', sub: therapyWho(t), href: `#/terapia/${t.id}` });
+    }
+    // Planes sin horario fijo: "le toca kine" (si ese día no hay ya una visita con horario)
+    for (const p of state.therapyPlans || []) {
+      if (!planOn(p, d) || fixed.has(normType(p.type))) continue;
+      const done = planAnswers(p, d);
+      if (d === today() && done.length) continue;
+      out.push({ type: 'ther', date: d, title: p.type, sub: planItems(p).map(therapyWho).filter(Boolean).join(' o ') || 'Le toca terapia', href: '#/terapias' });
     }
   }
   const pick = {};

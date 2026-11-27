@@ -1,15 +1,16 @@
-import { html, ic, registerActions, toast, empty, section, confirmSheet, go, phoneLinks, money, openSheet } from '../ui.js';
-import { state, db, canEdit, proName, pro, byId } from '../store.js';
-import { today, fmt, monthKey, monthLabel, DAYS_SHORT, nowTime, toMin } from '../dates.js';
+import { html, ic, registerActions, toast, empty, section, confirmSheet, go, phoneLinks, money, openSheet, initials } from '../ui.js';
+import { state, db, canEdit, proName, pro, byId, patientName } from '../store.js';
+import { today, fmt, monthKey, monthLabel, DAYS_SHORT, nowTime, toMin, dayLabel } from '../dates.js';
 import { formSheet } from '../forms.js';
-import { sessionsOf, therapyOn, SESSION_STATUS, therapyTitle } from '../domain.js';
+import { sessionsOf, therapyOn, SESSION_STATUS, therapyTitle, therapyWho, normType, planOf, planItems, planOn, planSkipId, pendingPlanDays, daysText } from '../domain.js';
 
 const TYPES = ['Kinesiología', 'Fonoaudiología', 'Terapia ocupacional', 'Psicología', 'Enfermería', 'Masoterapia', 'Cuidadora'];
 
 const fields = [
-  { name: 'type', label: 'Tipo de terapia', type: 'datalist', options: TYPES, required: true, placeholder: 'Ej. Kinesiología' },
-  { name: 'professionalId', label: 'Profesional', type: 'pro', hint: 'Elige o agrega a la profesional que viene a la casa.' },
-  { name: 'slots', label: 'Días y horario', type: 'slots', hint: 'Para recordatorios y para el calendario compartido.' },
+  { name: 'type', label: 'Especialidad', type: 'datalist', options: TYPES, required: true, placeholder: 'Ej. Kinesiología' },
+  { name: 'label', label: 'Nombre para reconocerla', placeholder: 'Ej. María Ignacia, Kine del consultorio', hint: 'Así aparece cuando la app pregunta con quién tuvo terapia.' },
+  { name: 'professionalId', label: 'Profesional (opcional)', type: 'pro', hint: 'Para tener su teléfono a mano.' },
+  { name: 'slots', label: 'Días y horario fijos (opcional)', type: 'slots', hint: 'Solo si viene en días y horas fijos: así llega un aviso 1 hora antes.' },
   { name: 'modality', label: 'Dónde', type: 'chips', default: 'casa', options: [{ value: 'casa', label: 'En casa' }, { value: 'centro', label: 'En un centro' }] },
   { name: 'place', label: 'Dirección del centro', showIf: (v) => v.modality === 'centro' },
   { name: 'fee', label: 'Valor por sesión (opcional)', type: 'number', min: 0, inputmode: 'numeric', placeholder: 'Ej. 25000', hint: 'Si es particular, la app suma lo que se debe cada mes.' },
@@ -19,10 +20,11 @@ const fields = [
   { name: 'active', label: 'Activa', type: 'toggle', text: 'La terapia está en curso', default: true },
 ];
 
-export function editTherapy(t) {
+export function editTherapy(t, preset = {}) {
   formSheet({
-    title: t ? 'Editar terapia' : 'Nueva terapia', fields, values: t || {},
+    title: t ? 'Editar opción de terapia' : 'Nueva opción de terapia', fields, values: t || preset,
     async onSave(v) {
+      if (!v.label && !v.professionalId) throw new Error('Escribe un nombre para reconocerla o elige la profesional');
       if (t) await db.update('therapies', t.id, v); else await db.add('therapies', v);
       toast(t ? 'Terapia actualizada' : 'Terapia agregada');
     },
@@ -65,6 +67,58 @@ export function newSession(therapyId, s) {
   });
 }
 
+// ================= Días que le toca cada especialidad =================
+const planFields = [
+  { name: 'type', label: 'Especialidad', type: 'datalist', options: TYPES, required: true, placeholder: 'Ej. Kinesiología' },
+  { name: 'days', label: 'Días que le toca', type: 'weekdays', required: true, default: [1, 2, 3, 4, 5] },
+  { name: 'askAt', label: 'Si nadie lo registró, preguntar a las', type: 'time', default: '19:00', half: true, hint: 'Llega un aviso al celular preguntando con quién tuvo terapia.' },
+  { name: 'startDate', label: 'Desde', type: 'date', half: true, default: () => today() },
+  { name: 'active', label: 'Activo', type: 'toggle', text: 'Preguntar todos estos días', default: true },
+];
+
+export function editPlan(p, preset = {}) {
+  formSheet({
+    title: p ? `Días de ${p.type}` : 'Días de terapia', fields: planFields, values: p || preset,
+    async onSave(v) {
+      const other = planOf(v.type);
+      if (other && other.id !== p?.id) throw new Error(`${other.type} ya tiene sus días definidos`);
+      if (p) await db.update('therapyPlans', p.id, v); else await db.add('therapyPlans', v);
+      toast('Días guardados');
+    },
+    onDelete: p && (async () => {
+      if (!(await confirmSheet({ title: 'Quitar días', message: `La app dejará de preguntar por ${p.type}. Las visitas registradas se conservan.`, ok: 'Quitar', danger: true }))) return false;
+      await db.remove('therapyPlans', p.id); return true;
+    }),
+  });
+}
+
+/** Tarjeta "¿Con quién tuvo kinesiología hoy?" */
+export function askCard({ plan, date }) {
+  const items = planItems(plan);
+  const when = date === today() ? 'hoy' : `el ${fmt(date, { long: true })}`;
+  return html`<div class="card ask c-ther">
+    <div class="ask-head"><span class="li-ic">${ic('therapy')}</span>
+      <div><b>¿Con quién tuvo ${plan.type.toLowerCase()} ${when}?</b><small>Le toca ${daysText(plan.days)}${date !== today() ? ' · quedó sin registrar' : ''}</small></div></div>
+    ${canEdit() ? html`<div class="ask-opts">
+      ${items.map((t) => html`<button class="opt" data-action="plan-pick" data-plan="${plan.id}" data-date="${date}" data-ther="${t.id}">
+        <span class="avatar sm c-ther">${initials(therapyWho(t) || t.type)}</span>
+        <span><b>${therapyWho(t) || t.type}</b><small>${[t.label && proName(t.professionalId) !== t.label ? proName(t.professionalId) : '', t.fee ? money(t.fee) + ' por sesión' : ''].filter(Boolean).join(' · ') || (t.modality === 'centro' ? 'En un centro' : 'En casa')}</small></span>
+      </button>`)}
+      <button class="opt add" data-action="ther-new" data-type="${plan.type}">${ic('plus')} <span><b>Otra persona</b><small>Agregar una opción de ${plan.type.toLowerCase()}</small></span></button>
+      <button class="opt skip" data-action="plan-skip" data-plan="${plan.id}" data-date="${date}">${date === today() ? 'Hoy no le tocaba' : 'Ese día no le tocaba'}</button>
+    </div>` : html`<p class="muted small">Quien edita la app puede registrarlo.</p>`}
+  </div>`;
+}
+/** Preguntas pendientes: hoy primero y luego los días anteriores sin registrar (máx. 4). */
+export function askCards({ home = false } = {}) {
+  const pend = pendingPlanDays(7);
+  if (!home) return pend.slice(0, 4).map(askCard);
+  // En "Hoy": solo la pregunta de hoy, y un aviso corto por los días anteriores
+  const todays = pend.filter((x) => x.date === today());
+  const past = pend.length - todays.length;
+  return html`${todays.map(askCard)}${past ? html`<div class="alerts"><a class="alert warn" href="#/terapias">${ic('therapy')}<span><b>${past === 1 ? 'Falta registrar 1 día de terapia' : `Faltan registrar ${past} días de terapia`}</b><small>Toca para indicar con quién tuvo terapia</small></span>${ic('chev', 'chev')}</a></div>` : ''}`;
+}
+
 const schedText = (t) => {
   const g = {};
   for (const s of t.slots || []) (g[`${s.start}${s.end ? '–' + s.end : ''}`] ||= []).push(Number(s.day));
@@ -85,10 +139,10 @@ function therapyCard(t) {
   return html`<a class="card ther-card ${t.active === false ? 'inactive' : ''}" href="#/terapia/${t.id}">
     <div class="row-between">
       <div class="row"><span class="avatar c-ther">${ic('therapy')}</span>
-      <div><h3>${t.type || 'Terapia'}</h3><p class="muted small">${p ? p.name : 'Sin profesional'}${t.modality === 'centro' ? ' · en centro' : ' · en casa'}</p></div></div>
+      <div><h3>${therapyWho(t) || t.type || 'Terapia'}</h3><p class="muted small">${[t.type, t.label && p ? p.name : '', t.modality === 'centro' ? 'en centro' : 'en casa'].filter(Boolean).join(' · ')}</p></div></div>
       ${ic('chev', 'chev')}
     </div>
-    <p class="sched">${ic('clock')} ${schedText(t)}</p>
+    ${t.slots?.length ? html`<p class="sched">${ic('clock')} ${schedText(t)}</p>` : ''}
     <div class="row-wrap">
       ${todaySlot ? html`<span class="tag info">Hoy ${todaySlot.start}</span>` : ''}
       <span class="tag">${ms.count} sesiones este mes</span>
@@ -98,17 +152,35 @@ function therapyCard(t) {
   </a>`;
 }
 
+function specialtyBlock(type, items) {
+  const plan = planOf(type);
+  const head = html`<div class="spec-head">
+    <div><h2>${type}</h2><p class="muted small">${plan && plan.active !== false ? html`${ic('calendar')} Le toca ${daysText(plan.days)}` : 'Sin días definidos'}</p></div>
+    ${canEdit() ? html`<button class="chip-btn" data-action="${plan ? 'plan-edit' : 'plan-new'}" data-id="${plan?.id || ''}" data-type="${type}">${ic('calendar')} ${plan ? 'Días' : 'Definir días'}</button>` : ''}
+  </div>`;
+  return html`<section class="spec">${head}
+    <div class="stack">${items.map(therapyCard)}</div>
+    ${canEdit() ? html`<button class="add-row" data-action="ther-new" data-type="${type}">${ic('plus')} Agregar otra opción de ${type.toLowerCase()}</button>` : ''}
+  </section>`;
+}
+
 export function render() {
   const all = state.therapies;
   const active = all.filter((t) => t.active !== false);
   const inactive = all.filter((t) => t.active === false);
+  // Agrupar por especialidad (incluye especialidades con días definidos pero sin opciones aún)
+  const groups = {};
+  for (const p of state.therapyPlans || []) groups[normType(p.type)] = { type: p.type, items: [] };
+  for (const t of active) (groups[normType(t.type)] ||= { type: t.type || 'Terapia', items: [] }).items.push(t);
+  const asks = askCards();
   return {
     title: 'Terapias', root: true,
     fab: canEdit() ? { action: 'ther-new', label: 'Terapia' } : null,
     body: html`
-      ${!all.length ? html`<div class="card">${empty('therapy', 'Sin terapias', 'Agrega las terapias en casa (kine, fono, terapia ocupacional…) con la profesional y sus horarios. Después registras cada visita con un toque.', canEdit() ? html`<button class="btn primary" data-action="ther-new">${ic('plus')} Agregar terapia</button>` : '')}</div>` : ''}
-      ${active.length && canEdit() ? html`<button class="btn primary block" data-action="session-new">${ic('check')} Registrar visita de hoy</button>` : ''}
-      ${active.length ? html`<div class="stack">${active.map(therapyCard)}</div>` : ''}
+      ${asks}
+      ${!all.length && !(state.therapyPlans || []).length ? html`<div class="card">${empty('therapy', 'Sin terapias', `Agrega cada especialidad (kine, fono, terapia ocupacional…) con las personas que la hacen: por ejemplo "María Ignacia" y "Kine del consultorio". Luego define qué días le tocan a ${patientName()} y la app te preguntará con quién tuvo terapia.`, canEdit() ? html`<button class="btn primary" data-action="ther-new">${ic('plus')} Agregar terapia</button>` : '')}</div>` : ''}
+      ${active.length && canEdit() ? html`<button class="btn soft block" data-action="session-new">${ic('check')} Registrar una visita</button>` : ''}
+      ${Object.values(groups).map((g) => specialtyBlock(g.type, g.items))}
       ${inactive.length ? html`<details class="more-block"><summary>Terminadas (${inactive.length})</summary><div class="stack">${inactive.map(therapyCard)}</div></details>` : ''}
     `,
   };
@@ -126,8 +198,8 @@ export function renderDetail({ id }) {
     actions: canEdit() ? html`<button class="icon-btn" data-action="ther-edit" data-id="${t.id}" aria-label="Editar">${ic('edit')}</button>` : '',
     body: html`
       <div class="hero c-ther"><div class="hero-ic">${ic('therapy')}</div>
-        <div><h1>${t.type || 'Terapia'}</h1><p>${p ? p.name : 'Sin profesional asignada'}</p>
-        <p class="small">${schedText(t)}</p></div>
+        <div><h1>${therapyWho(t) || t.type || 'Terapia'}</h1><p>${[t.type, t.label && p ? p.name : ''].filter(Boolean).join(' · ')}</p>
+        <p class="small">${t.slots?.length ? schedText(t) : planOf(t.type) ? `Le toca ${daysText(planOf(t.type).days)}` : 'Sin horario fijo'}</p></div>
       </div>
       <div class="row-wrap">
         ${canEdit() ? html`<button class="btn primary" data-action="session-new" data-id="${t.id}">${ic('check')} Registrar visita</button>` : ''}
@@ -160,7 +232,28 @@ export function renderDetail({ id }) {
 }
 
 registerActions({
-  'ther-new': () => editTherapy(),
+  'ther-new': (el) => editTherapy(null, el?.dataset?.type ? { type: el.dataset.type } : {}),
+  'plan-new': (el) => editPlan(null, { type: el.dataset.type || '' }),
+  'plan-edit': (el) => editPlan(byId('therapyPlans', el.dataset.id)),
+  async 'plan-pick'(el) {
+    const { plan, date, ther } = el.dataset;
+    const t = byId('therapies', ther);
+    const slot = therapyOn(t, date)[0];
+    el.disabled = true;
+    try {
+      const id = await db.add('sessions', { therapyId: t.id, planId: plan, date, status: 'realizada', start: slot?.start || '', end: slot?.end || '', notes: '', professionalId: t.professionalId || '', fee: t.fee || null });
+      if (navigator.vibrate) navigator.vibrate(15);
+      toast(`Registrado: ${t.type} con ${therapyWho(t) || 'la terapeuta'}`, { undo: () => db.remove('sessions', id) });
+    } catch (e) { el.disabled = false; toast('No se pudo guardar', { kind: 'error' }); }
+  },
+  async 'plan-skip'(el) {
+    const { plan, date } = el.dataset;
+    const id = planSkipId(date, plan);
+    try {
+      await db.set('sessions', id, { planId: plan, therapyId: '', date, status: 'sinterapia' });
+      toast(date === today() ? 'Anotado: hoy no le tocaba' : 'Anotado', { undo: () => db.remove('sessions', id) });
+    } catch (e) { toast('No se pudo guardar', { kind: 'error' }); }
+  },
   'ther-edit': (el) => editTherapy(byId('therapies', el.dataset.id)),
   'session-new': (el) => {
     if (el.dataset.id) return newSession(el.dataset.id);

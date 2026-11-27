@@ -59,6 +59,12 @@ function control(f, v) {
         ${(v || []).map((s) => slotRow(s))}
         <button type="button" class="add-row" data-add-slot>${ic('plus')} Agregar día</button>
       </div>`;
+    case 'weekdays': {
+      const sel = new Set((v || []).map(Number));
+      return html`<div class="weekdays" data-weekdays="${f.name}" role="group">
+        ${DAY_OPTS.map((d) => html`<button type="button" class="wd ${sel.has(d) ? 'on' : ''}" data-wd="${d}" aria-pressed="${sel.has(d) ? 'true' : 'false'}">${DAYS_SHORT[d]}</button>`)}
+      </div>`;
+    }
     case 'files':
       return html`<div class="files" data-files="${f.name}">
         <div class="thumbs"></div>
@@ -105,6 +111,8 @@ export function mountForm(form, fields) {
       else input.value = '';
       refresh();
     }
+    const wd = e.target.closest('[data-wd]');
+    if (wd) { const on = wd.classList.toggle('on'); wd.setAttribute('aria-pressed', on ? 'true' : 'false'); refresh(); }
     if (e.target.closest('[data-add-time]')) { e.target.closest('[data-add-time]').insertAdjacentHTML('beforebegin', timeRow().s); }
     if (e.target.closest('[data-add-slot]')) {
       const btn = e.target.closest('[data-add-slot]');
@@ -143,6 +151,7 @@ export function mountForm(form, fields) {
       else if (f.type === 'times') out[f.name] = [...form.querySelectorAll(`[data-times="${f.name}"] input`)].map((i) => i.value).filter(Boolean).sort();
       else if (f.type === 'slots') out[f.name] = [...form.querySelectorAll(`[data-slots="${f.name}"] .mrow`)].map((r) => { const [a, b] = r.querySelectorAll('input'); return { day: Number(r.querySelector('select').value), start: a.value, end: b.value }; }).filter((s) => s.start);
       else if (f.type === 'files') out[f.name] = staged[f.name] || [];
+      else if (f.type === 'weekdays') out[f.name] = [...form.querySelectorAll(`[data-weekdays="${f.name}"] .wd.on`)].map((b) => Number(b.dataset.wd));
       else if (f.type === 'number') { const v = fd.get(f.name); out[f.name] = v === '' || v == null ? null : Number(v); }
       else if (f.type === 'pro') {
         const v = fd.get(f.name);

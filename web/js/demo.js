@@ -33,7 +33,9 @@ export function seedDemo(b) {
   b.seed('therapies', [
     { id: 't1', type: 'Kinesiología', professionalId: 'p2', modality: 'casa', fee: 25000, slots: [{ day: 1, start: '10:00', end: '11:00' }, { day: 3, start: '10:00', end: '11:00' }, { day: 5, start: '10:00', end: '11:00' }], goals: 'Marcha con andador y fortalecer lado derecho', startDate: d(-40), active: true },
     { id: 't2', type: 'Fonoaudiología', professionalId: 'p3', modality: 'casa', fee: 22000, slots: [{ day: 2, start: '15:00', end: '15:45' }, { day: 4, start: '15:00', end: '15:45' }, { day: wd === 2 || wd === 4 ? 6 : wd, start: '17:00', end: '17:45' }], startDate: d(-30), active: true },
+    { id: 't3', type: 'Kinesiología', label: 'Kine del consultorio', modality: 'centro', place: 'CESFAM (ejemplo)', startDate: d(-10), active: true },
   ]);
+  b.seed('therapyPlans', [{ id: 'pl1', type: 'Kinesiología', days: [1, 2, 3, 4, 5], askAt: '19:00', startDate: d(-1), active: true }]);
   const ss = [];
   for (let i = 1; i <= 24; i++) {
     const date = d(-i), w = weekday(date);

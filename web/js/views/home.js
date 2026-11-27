@@ -3,7 +3,7 @@ import { state, db, canEdit, patientName, firstName } from '../store.js';
 import { today, fmt, dayLabel, nowTime, toMin, greeting } from '../dates.js';
 import { doseSlots, doseLog, doseId, doseProgress, upcoming, alerts, TYPES } from '../domain.js';
 import { quickLog } from './log.js';
-import { newSession } from './therapies.js';
+import { newSession, askCards } from './therapies.js';
 import { editAppointment } from './citas.js';
 
 export function ring(done, total, size = 64) {
@@ -71,6 +71,7 @@ export function render() {
         <p class="lead">Así va el cuidado de <b>${patientName()}</b> hoy.</p>
       </div>
       ${al.length ? html`<div class="alerts">${al.map((a) => html`<a class="alert ${a.level}" href="${a.href}">${ic(a.icon)}<span><b>${a.title}</b><small>${a.text}</small></span>${ic('chev', 'chev')}</a>`)}</div>` : ''}
+      ${askCards({ home: true })}
       ${canEdit() ? html`<div class="quick">
         <button data-action="quick-bp">${ic('activity')}<span>Presión</span></button>
         <button data-action="quick-session">${ic('therapy')}<span>Visita terapia</span></button>
