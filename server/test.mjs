@@ -1,0 +1,60 @@
+// Pruebas rápidas (sin internet): node test.mjs
+import assert from 'node:assert/strict';
+import { computeReminders } from './lib/reminders.mjs';
+import { zoned, localDate, localTime } from './lib/time.mjs';
+import { apptEvent, therapyEvents, pickupEvents, eventId } from './lib/calendar.mjs';
+
+const TZ = 'America/Santiago';
+// zonas horarias
+const t = zoned('2026-11-27', '08:00', TZ);
+assert.equal(localDate(t, TZ), '2026-11-27');
+assert.equal(localTime(t, TZ), '08:00');
+assert.equal(localTime(zoned('2026-07-15', '19:30', TZ), TZ), '19:30'); // invierno
+
+const base = {
+  medications: [
+    { id: 'm1', name: 'Losartán', dose: '50 mg', times: ['08:00', '20:00'], nextPickupDate: '2026-11-29', pickupPlace: 'CESFAM' },
+    { id: 'm2', name: 'Aspirina', dose: '100 mg', times: ['08:00'], active: false },
+  ],
+  therapies: [{ id: 't1', type: 'Kinesiología', professionalId: 'p1', slots: [{ day: 5, start: '10:00', end: '11:00' }] }],
+  appointments: [{ id: 'a1', specialty: 'Neurología', date: '2026-11-28', time: '10:30', status: 'programado', professionalId: 'p2' }],
+  exams: [{ id: 'e1', name: 'TAC', status: 'agendado', scheduledDate: '2026-11-28', scheduledTime: '08:00', preparation: 'Ayuno' },
+          { id: 'e2', name: 'Perfil lipídico', status: 'pendiente', dueBy: '2026-11-29' }],
+  doseLogs: [], sessions: [], members: [],
+  professionals: [{ id: 'p1', name: 'Paula Rojas' }, { id: 'p2', name: 'Dra. Muñoz' }],
+};
+const at = (d, h) => zoned(d, h, TZ);
+const keys = (now, data = base) => computeReminders(data, now, TZ).map((r) => r.key).sort();
+
+// Viernes 27-nov 08:05 → dosis de las 08:00 (solo Losartán, Aspirina está suspendida)
+let r = computeReminders(base, at('2026-11-27', '08:05'), TZ);
+const dose = r.find((x) => x.key === 'dose:2026-11-27:08:00');
+assert.ok(dose && dose.body.includes('Losartán') && !dose.body.includes('Aspirina'));
+// Si ya se marcó, no avisa
+assert.ok(!keys(at('2026-11-27', '08:05'), { ...base, doseLogs: [{ id: '2026-11-27_m1_0800' }] }).includes('dose:2026-11-27:08:00'));
+// 09:10 → aviso de dosis sin marcar; la kine (10:00) avisa 1 h antes
+assert.ok(keys(at('2026-11-27', '09:10')).includes('dosemiss:2026-11-27:08:00'));
+assert.ok(keys(at('2026-11-27', '09:10')).includes('ther:t1:2026-11-27:10:00'));
+// 10:05 → retiro en 2 días; 11:35 → registrar la visita
+assert.ok(keys(at('2026-11-27', '10:05')).includes('pick:2026-11-29:d2'));
+assert.ok(keys(at('2026-11-27', '10:05')).includes('examdue:e2:2026-11-29:2'));
+assert.ok(keys(at('2026-11-27', '11:35')).includes('thervisit:t1:2026-11-27:10:00'));
+// 19:05 → control y examen de mañana
+const ev = keys(at('2026-11-27', '19:05'));
+assert.ok(ev.includes('appt:a1:2026-11-28:d1') && ev.includes('exam:e1:2026-11-28:d1'));
+// Sábado 08:31 → control a las 10:30 (2 h antes)
+assert.ok(keys(at('2026-11-28', '08:31')).includes('appt:a1:2026-11-28:10:30:h2'));
+// Nada antiguo (> 3 h)
+assert.ok(!keys(at('2026-11-27', '23:59')).includes('dose:2026-11-27:08:00'));
+
+// Calendario
+const ctx = { tz: TZ, today: '2026-11-27', pro: (id) => base.professionals.find((p) => p.id === id), memberName: (e) => e, link: () => '' };
+const ae = apptEvent(base.appointments[0], ctx);
+assert.equal(ae.start.dateTime, '2026-11-28T10:30:00');
+assert.equal(ae.end.dateTime, '2026-11-28T11:30:00');
+const te = Object.values(therapyEvents({ ...base.therapies[0], startDate: '2026-11-24', endDate: '2026-12-31' }, ctx))[0];
+assert.equal(te.start.dateTime, '2026-11-27T10:00:00'); // primer viernes desde el martes 24
+assert.ok(te.recurrence[0].startsWith('RRULE:FREQ=WEEKLY;BYDAY=FR;UNTIL=20270101T03'));
+assert.equal(Object.keys(pickupEvents(base.medications, ctx))[0], 'pick_2026-11-29');
+assert.match(eventId('appt_x'), /^[0-9a-v]{5,1024}$/);
+console.log('✅ Todas las pruebas pasaron');

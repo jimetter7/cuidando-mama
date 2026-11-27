@@ -1,0 +1,45 @@
+# 🤖 Cada 15 minutos: envía recordatorios push y sincroniza Google Calendar.
+# (GitHub a veces atrasa los horarios programados unos minutos; es normal.)
+name: Robot de recordatorios
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write   # solo para el "mantener vivo" mensual
+concurrency:
+  group: robot
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci --omit=dev
+        working-directory: server
+      - run: node run.mjs
+        working-directory: server
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          TZ_APP: ${{ vars.TIME_ZONE || 'America/Santiago' }}
+          APP_URL: ${{ vars.APP_URL }}
+      # GitHub pausa las tareas programadas si el repositorio pasa 60 días sin cambios.
+      # Esto hace un pequeño commit cuando el último tiene más de 45 días.
+      - name: Mantener vivo
+        if: github.event_name == 'schedule'
+        run: |
+          last=$(git log -1 --format=%ct)
+          if [ $(( $(date +%s) - last )) -gt $(( 45 * 86400 )) ]; then
+            date -u > .github/keepalive.txt
+            git config user.name "robot-cuidados"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add .github/keepalive.txt
+            git commit -m "Mantener vivo el robot [skip ci]"
+            git push
+          fi

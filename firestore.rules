@@ -1,0 +1,52 @@
+rules_version = '2';
+// Reglas de seguridad de la base de datos.
+// ⚠️ Cambia "tu-correo@gmail.com" por tu correo (el mismo de web/config.js → ownerEmails).
+// Pégalas en Firebase → Firestore Database → Reglas → Publicar.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function owners() { return ['tu-correo@gmail.com']; }
+
+    function signedIn() { return request.auth != null && request.auth.token.email_verified == true; }
+    function myEmail() { return request.auth.token.email.lower(); }
+    function isOwner() { return signedIn() && myEmail() in owners(); }
+    function memberDoc() { return /databases/$(database)/documents/members/$(myEmail()); }
+    function isMember() { return isOwner() || (signedIn() && exists(memberDoc())); }
+    function myRole() { return get(memberDoc()).data.role; }
+    function isAdmin() { return isOwner() || (isMember() && myRole() == 'admin'); }
+    function canEdit() { return isOwner() || (isMember() && myRole() in ['admin', 'editor']); }
+
+    // Usuarios con acceso (el id del documento es el correo en minúsculas)
+    match /members/{email} {
+      allow read: if isMember();
+      allow write: if isAdmin()
+        && (request.method == 'delete' || request.resource.data.role in ['admin', 'editor', 'viewer']);
+    }
+
+    // Datos de cuidado: todos los miembros leen; admin/editor escriben
+    match /{col}/{id} {
+      allow read: if isMember() && col in ['professionals', 'medications', 'doseLogs', 'therapies', 'sessions',
+                                           'appointments', 'exams', 'logs', 'attachments', 'emergency'];
+      allow write: if canEdit() && col in ['professionals', 'medications', 'doseLogs', 'therapies', 'sessions',
+                                           'appointments', 'exams', 'logs', 'attachments', 'emergency', 'deletions'];
+    }
+
+    // Preferencias de cada persona
+    match /users/{uid} {
+      allow read: if isMember();
+      allow write: if isMember() && request.auth.uid == uid;
+    }
+
+    // Dispositivos para notificaciones push (cada persona maneja los suyos)
+    match /pushTokens/{id} {
+      allow read, delete: if isMember() && resource.data.uid == request.auth.uid;
+      allow create, update: if isMember() && request.resource.data.uid == request.auth.uid;
+    }
+
+    // Configuración
+    match /config/app { allow read: if isMember(); allow write: if isAdmin(); }
+    match /config/server { allow read: if isMember(); allow write: if false; } // solo el robot
+
+    // Todo lo demás (calendarSync, notifSent…) es solo para el robot
+  }
+}

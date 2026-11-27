@@ -1,0 +1,15 @@
+{
+  "name": "cuidando-mama-robot",
+  "private": true,
+  "type": "module",
+  "description": "Envía recordatorios push y sincroniza Google Calendar. Corre en GitHub Actions.",
+  "scripts": {
+    "start": "node run.mjs",
+    "test": "node test.mjs"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "firebase-admin": "^14.5.1",
+    "google-auth-library": "^11.3.4"
+  }
+}

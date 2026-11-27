@@ -1,0 +1,8 @@
+node_modules/
+.DS_Store
+Thumbs.db
+# ¡Nunca subas la clave de la cuenta de servicio!
+*service-account*.json
+*-firebase-adminsdk-*.json
+.env
+.claude/settings.local.json
