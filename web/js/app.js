@@ -105,7 +105,7 @@ function loginScreen(error = '') {
     <p class="lead">Remedios, controles, exámenes y terapias en un solo lugar, compartido con la familia.</p>
     <button class="btn google block" data-action="login">${ic('google')} Ingresar con Google</button>
     ${error ? html`<p class="error">${error}</p>` : ''}
-    <p class="muted small">Solo pueden entrar las personas invitadas por la administradora.</p>
+    <p class="muted small">Solo pueden entrar las personas invitadas por quien administra la app.</p>
   </div>`.s;
 }
 function noAccess(email) {
@@ -145,8 +145,8 @@ async function boot() {
     let member = null;
     try { member = await fbm.firebaseBackend.getDoc('members', email); } catch (e) { console.warn('member', e.code); }
     if (!member) {
-      // ¿Es la dueña? Solo las reglas de Firestore lo saben (así el correo no queda en la web pública):
-      // si las reglas permiten crear su propio usuario como administradora, lo es.
+      // ¿Es la cuenta principal? Solo las reglas de Firestore lo saben (así el correo no queda en la web pública):
+      // si las reglas permiten crear su propio usuario como admin, lo es.
       const me = { email, name: user.name, role: 'admin', relation: '' };
       try { await fbm.firebaseBackend.set('members', email, me); member = me; } catch (e) { console.warn('owner?', e.code); }
     }

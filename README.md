@@ -1,6 +1,6 @@
 # Cuidando a Mamá 💚
 
-App familiar para organizar todo lo médico de mamá después del ACV: remedios, retiros en el consultorio, controles, exámenes, terapias en casa, bitácora y ficha de emergencia. Se comparte entre hermanas (y quien ustedes inviten), avisa al celular y se sincroniza con Google Calendar.
+App familiar para organizar todo lo médico de mamá después del ACV: remedios, retiros en el consultorio, controles, exámenes, terapias en casa, bitácora y ficha de emergencia. Se comparte en la familia (con quien ustedes inviten), avisa al celular y se sincroniza con Google Calendar.
 
 - **Android**: se instala desde Chrome como una app.
 - **iPhone**: se usa desde Safari y se agrega a la pantalla de inicio (queda como app y recibe avisos).
@@ -82,7 +82,7 @@ vapidKey: "la clave del paso 2.5",
 patientName: "Mamá",
 ```
 
-Sube el cambio a GitHub. En la pestaña **Actions** verás "Publicar web" ✅ y en 1–2 minutos la app estará en línea. Entra, toca **Ingresar con Google** y quedas como administradora.
+Sube el cambio a GitHub. En la pestaña **Actions** verás "Publicar web" ✅ y en 1–2 minutos la app estará en línea. Entra, toca **Ingresar con Google** y quedas con permiso de administrador.
 
 ### Paso 4 — Instalar en los celulares
 
@@ -116,7 +116,7 @@ Cada usuario recibirá un correo de Google *"compartió el calendario Salud Mam�
 | Problema | Solución |
 |---|---|
 | "Este dominio no está autorizado" al ingresar | Falta el paso 2.2 (dominios autorizados). |
-| "Aún no tienes acceso" | Esa cuenta no está invitada. Si eres la dueña, revisa que tu correo esté bien escrito en las reglas publicadas en Firebase (paso 2.3). |
+| "Aún no tienes acceso" | Esa cuenta no está invitada. Si es tu cuenta principal, revisa que tu correo esté bien escrito en las reglas publicadas en Firebase (paso 2.3). |
 | "Sin permiso para leer datos" | Revisa que publicaste las reglas del paso 2.3 con tu correo. |
 | En iPhone no aparece "Activar notificaciones" | Debe abrirse desde el ícono de la pantalla de inicio (no desde Safari) y tener iOS 16.4 o superior. |
 | Los avisos llegan unos minutos tarde | Normal: GitHub a veces atrasa las tareas programadas. Para algo crítico, apóyate también en los avisos de Google Calendar. |
