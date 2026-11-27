@@ -6,3 +6,6 @@ Thumbs.db
 *-firebase-adminsdk-*.json
 .env
 .claude/settings.local.json
+
+# Reglas con tu correo, para pegar en Firebase (no se sube al repositorio)
+reglas-para-pegar.txt
