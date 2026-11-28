@@ -43,6 +43,14 @@ export const localBackend = {
   async update(col, id, patch) { const all = read(col); if (!all[id]) return; all[id] = { ...all[id], ...patch, updatedAt: Date.now() }; write(col, all); },
   async remove(col, id) { const all = read(col); delete all[id]; write(col, all); },
   async query(col, field, value) { return Object.entries(read(col)).map(([id, d]) => ({ id, ...d })).filter((d) => d[field] === value); },
+  async range(col, field, from, to) { return Object.entries(read(col)).map(([id, d]) => ({ id, ...d })).filter((d) => d[field] >= from && d[field] <= to); },
+  async getAll(col) { return Object.entries(read(col)).map(([id, d]) => ({ id, ...d })); },
+  async bulkSet(col, docs, onStep) { const all = read(col); for (const { id, ...d } of docs) all[id] = { ...d, updatedAt: Date.now() }; write(col, all); onStep?.(docs.length); },
+  async clear(col, { except = [] } = {}, onStep) {
+    const all = read(col); let n = 0;
+    for (const id of Object.keys(all)) if (!except.includes(id)) { delete all[id]; n++; }
+    write(col, all); onStep?.(n); return n;
+  },
   // Para cargar los datos de ejemplo sin disparar mil re-render
   seed(col, docs) { const all = read(col); docs.forEach((d) => { const { id = newId(), ...rest } = d; all[id] = { createdAt: Date.now(), updatedAt: Date.now(), ...rest }; }); localStorage.setItem(KEY + col, JSON.stringify(all)); },
 };

@@ -30,9 +30,9 @@ const fields = [
   { name: 'notes', label: 'Comentario', type: 'textarea', rows: 3, placeholder: 'Ej. Durmió bien. Logró caminar hasta la esquina con andador.' },
 ];
 
-export function quickLog(type, entry) {
+export function quickLog(type, entry, preset = {}) {
   formSheet({
-    title: entry ? 'Editar registro' : 'Nuevo registro', fields, values: entry || { type },
+    title: entry ? 'Editar registro' : 'Nuevo registro', fields, values: entry || { type, ...preset },
     async onSave(v) {
       const data = { ...v, byName: state.user?.name || '' };
       if (entry) await db.update('logs', entry.id, data); else await db.add('logs', data);

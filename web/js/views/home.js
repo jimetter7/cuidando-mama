@@ -15,25 +15,29 @@ export function ring(done, total, size = 64) {
   </svg>`;
 }
 
-export function dosesCard(date = today()) {
+/** Checklist de dosis de un día. `logs` (opcional): registros traídos aparte para días antiguos; en ese caso es solo lectura. */
+export function dosesCard(date = today(), { logs } = {}) {
   const slots = doseSlots(date);
-  const { done, total } = doseProgress(date);
+  const find = logs ? (medId, time) => logs.find((l) => l.id === doseId(date, medId, time)) : (medId, time) => doseLog(date, medId, time);
+  let total = 0, done = 0;
+  for (const s of slots) for (const m of s.meds) { total++; if (find(m.id, s.time)) done++; }
   if (!total) return html`<div class="card">${empty('pill', 'Sin horarios de remedios', 'Agrega medicamentos con sus horarios para ver aquí el checklist del día.', html`<a class="btn soft" href="#/remedios">Ir a Remedios</a>`)}</div>`;
   const now = toMin(nowTime());
+  const isToday = date === today();
   return html`<div class="card doses">
     <div class="doses-head">
       ${ring(done, total)}
-      <div><h3>${done === total ? '¡Todo al día!' : 'Remedios de hoy'}</h3>
-      <p class="muted">${done === total ? 'Todas las dosis marcadas.' : `Faltan ${total - done} dosis por marcar.`}</p></div>
+      <div><h3>${done === total ? (isToday ? '¡Todo al día!' : 'Todas las dosis marcadas') : isToday ? 'Remedios de hoy' : 'Remedios de ese día'}</h3>
+      <p class="muted">${done === total ? (isToday ? 'Todas las dosis marcadas.' : `Se marcaron las ${total} dosis.`) : isToday ? `Faltan ${total - done} dosis por marcar.` : `Quedaron ${total - done} de ${total} dosis sin marcar.`}</p></div>
     </div>
     ${slots.map((s) => {
-      const allDone = s.meds.every((m) => doseLog(date, m.id, s.time));
-      const late = !allDone && date === today() && toMin(s.time) + 60 < now;
+      const allDone = s.meds.every((m) => find(m.id, s.time));
+      const late = !allDone && (date < today() || (isToday && toMin(s.time) + 60 < now));
       return html`<div class="slot ${allDone ? 'done' : ''} ${late ? 'late' : ''}">
-        <div class="slot-time">${s.time}${late ? html`<span class="tag danger">atrasada</span>` : ''}</div>
+        <div class="slot-time">${s.time}${late && isToday ? html`<span class="tag danger">atrasada</span>` : ''}</div>
         <div class="slot-meds">${s.meds.map((m) => {
-          const log = doseLog(date, m.id, s.time);
-          return html`<button class="dose ${log ? 'on' : ''}" data-action="dose" data-date="${date}" data-med="${m.id}" data-time="${s.time}" ${!canEdit() ? 'disabled' : ''} aria-pressed="${log ? 'true' : 'false'}">
+          const log = find(m.id, s.time);
+          return html`<button class="dose ${log ? 'on' : ''}" data-action="dose" data-date="${date}" data-med="${m.id}" data-time="${s.time}" ${!canEdit() || logs ? 'disabled' : ''} aria-pressed="${log ? 'true' : 'false'}">
             <span class="dose-check">${ic('check')}</span>
             <span class="dose-txt"><b>${m.name}</b> <span>${[m.dose, m.amount].filter(Boolean).join(' · ')}</span>
             ${log ? html`<small>✓ ${firstName(log.byName)} ${log.at ? new Date(log.at).toTimeString().slice(0, 5) : ''}</small>` : m.withFood && m.withFood !== 'indiferente' ? html`<small>${m.withFood}</small>` : ''}</span>

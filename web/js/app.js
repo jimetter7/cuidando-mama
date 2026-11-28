@@ -29,7 +29,8 @@ const ROUTES = [
   [/^remedios$/, () => meds.render(), 'remedios'],
   [/^remedio\/(.+)$/, (m) => meds.renderDetail({ id: m[1] }), 'remedios'],
   [/^citas$/, () => citas.render({ tab: 'agenda' }), 'citas'],
-  [/^citas\/controles$/, () => citas.render({ tab: 'controles' }), 'citas'],
+  [/^citas\/lista$/, () => citas.render({ tab: 'lista' }), 'citas'],
+  [/^citas\/controles$/,() => citas.render({ tab: 'controles' }), 'citas'],
   [/^citas\/examenes$/, () => citas.render({ tab: 'examenes' }), 'citas'],
   [/^control\/(.+)$/, (m) => citas.renderAppt({ id: m[1] }), 'citas'],
   [/^examen\/(.+)$/, (m) => citas.renderExam({ id: m[1] }), 'citas'],
@@ -71,7 +72,7 @@ function render() {
         <div class="rail-brand"><span class="brand-mark">${ic('heart')}</span><b>${patientName()}</b></div>
         ${TABS.map(([k, i, l]) => html`<a href="#/${k}" class="${tab === k ? 'on' : ''}" aria-current="${tab === k ? 'page' : 'false'}">${ic(i)}<span>${l}</span></a>`)}
       </nav>
-      <main class="main">
+      <main class="main ${view.wide ? 'wide' : ''}">
         ${DEMO ? html`<div class="demo-bar">Modo demo · datos de ejemplo solo en este dispositivo</div>` : ''}
         <header class="topbar ${view.root ? 'root' : ''}">
           ${view.back ? html`<a class="icon-btn" href="${view.back}" aria-label="Volver">${ic('back')}</a>` : ''}

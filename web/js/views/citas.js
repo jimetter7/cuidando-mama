@@ -5,6 +5,7 @@ import { formSheet } from '../forms.js';
 import { APPT_STATUS, EXAM_STATUS, gcalLink, mapsLink, upcoming } from '../domain.js';
 import { timeline } from './home.js';
 import { attachmentsBlock, saveFiles, deleteAttachmentsOf } from '../attachments.js';
+import { calendarBody } from './calendar.js';
 
 const SPECIALTIES = ['Neurología', 'Fisiatría', 'Medicina general', 'Medicina interna', 'Cardiología', 'Geriatría', 'Nutrición', 'Psiquiatría', 'Psicología', 'Urología', 'Oftalmología', 'Odontología', 'Traumatología', 'Endocrinología', 'Enfermería', 'Dental'];
 
@@ -190,24 +191,24 @@ export function renderExam({ id }) {
 // ================= Agenda (todo junto, 30 días) =================
 function agendaBody() {
   const items = upcoming(today(), 30);
-  return html`<p class="lead">Controles, exámenes, terapias, retiros y recordatorios de los próximos 30 días.</p>${timeline(items)}`;
+  return html`<div class="cal-bar"><p class="lead grow">Controles, exámenes, terapias, retiros y recordatorios de los próximos 30 días.</p><a class="chip-btn" href="#/citas">${ic('calendar')} Mes</a></div>${timeline(items)}`;
 }
 
 // ================= Pestaña "Citas" =================
 export function render({ tab = 'agenda' } = {}) {
   const isExam = tab === 'examenes';
-  const isAgenda = tab === 'agenda';
+  const isAgenda = tab === 'agenda' || tab === 'lista';
   const pendCount = state.exams.filter((e) => e.status === 'pendiente').length;
   return {
-    title: 'Citas', root: true,
+    title: 'Citas', root: true, wide: tab === 'agenda',
     fab: canEdit() ? { action: isExam ? 'exam-new' : 'appt-new', label: isExam ? 'Examen' : 'Control' } : null,
     body: html`
       <div class="segmented" role="tablist">
-        <a role="tab" href="#/citas" class="${isAgenda ? 'on' : ''}">${ic('calendar')} Agenda</a>
+        <a role="tab" href="#/citas" class="${isAgenda ? 'on' : ''}">${ic('calendar')} Calendario</a>
         <a role="tab" href="#/citas/controles" class="${tab === 'controles' ? 'on' : ''}">${ic('steth')} Controles</a>
         <a role="tab" href="#/citas/examenes" class="${isExam ? 'on' : ''}">${ic('flask')} Exámenes ${pendCount ? html`<span class="count">${pendCount}</span>` : ''}</a>
       </div>
-      ${isAgenda ? agendaBody() : isExam ? examenesBody() : controlesBody()}`,
+      ${tab === 'agenda' ? calendarBody() : isAgenda ? agendaBody() : isExam ? examenesBody() : controlesBody()}`,
   };
 }
 

@@ -46,10 +46,10 @@ const sessionFields = (t) => [
   ...(!t || t.fee ? [{ name: 'paid', label: 'Pagado', type: 'toggle', text: 'Esta sesión ya está pagada', showIf: (v) => v.status === 'realizada' && (t ? true : !!byId('therapies', v.therapyId)?.fee) }] : []),
 ];
 
-export function newSession(therapyId, s) {
+export function newSession(therapyId, s, { date = today() } = {}) {
   const t = therapyId ? byId('therapies', therapyId) : null;
-  const slot = t && therapyOn(t, today())[0];
-  const defaults = s || { therapyId, date: today(), start: slot?.start || '', end: slot?.end || (slot ? '' : nowTime()), status: 'realizada' };
+  const slot = t && therapyOn(t, date)[0];
+  const defaults = s || { therapyId, date, start: slot?.start || '', end: slot?.end || (slot || date !== today() ? '' : nowTime()), status: 'realizada' };
   formSheet({
     title: s ? 'Editar visita' : `Registrar visita${t ? ' · ' + (t.type || '') : ''}`,
     fields: sessionFields(t), values: defaults,

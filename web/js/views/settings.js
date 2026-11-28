@@ -1,4 +1,5 @@
-import { html, ic, registerActions, toast, section, confirmSheet } from '../ui.js';
+import { html, ic, registerActions, toast, section, confirmSheet, openSheet, closeTop, go } from '../ui.js';
+import { today, fmt, toStr } from '../dates.js';
 import { state, db, isAdmin, patientName } from '../store.js';
 import { formSheet } from '../forms.js';
 import { pushSupport, permission, enablePush, disablePush, pushEnabledHere, testPush, isIOS, isStandalone } from '../push.js';
@@ -57,6 +58,7 @@ export function render() {
           : html`<p class="muted">En Chrome (Android): menú ⋮ → <b>"Instalar app"</b> o "Agregar a la pantalla principal".</p>`}
       </div>`)}
       ${isAdmin() ? section('Paciente', html`<div class="card li li-link" role="button" data-action="patient-edit"><span class="li-main"><b>${patientName()}</b><small>Nombre que se muestra en la app y el calendario</small></span>${ic('edit')}</div>`) : ''}
+      ${isAdmin() ? dataSection() : ''}
       ${section('Cuenta', html`<div class="card list">
         ${demo ? html`<button class="li li-link" data-action="demo-reset"><span class="li-ic">${ic('undo')}</span><span class="li-main"><b>Reiniciar datos de ejemplo</b><small>Modo demo: los datos están solo en este dispositivo</small></span></button>`
           : html`<button class="li li-link" data-action="logout"><span class="li-ic">${ic('logout')}</span><span class="li-main"><b>Cerrar sesión</b><small>${state.user?.email}</small></span></button>`}
@@ -86,6 +88,13 @@ registerActions({
     const { signOut } = await import('../backend-firebase.js');
     await signOut(); location.hash = '#/hoy'; location.reload();
   },
+  async 'backup-export'(el) {
+    el.disabled = true;
+    try { const n = await exportBackup(); toast(`Copia descargada (${n} registros)`); }
+    catch (e) { console.error(e); toast('No se pudo crear la copia', { kind: 'error' }); }
+    el.disabled = false;
+  },
+  'factory-reset': () => factoryReset(),
   async 'demo-reset'() {
     if (!(await confirmSheet({ title: 'Reiniciar demo', message: 'Se borrarán los cambios hechos en la demo y se cargarán los datos de ejemplo.', ok: 'Reiniciar', danger: true }))) return;
     const { localBackend } = await import('../backend-local.js');
@@ -93,7 +102,137 @@ registerActions({
   },
 });
 
+// ================= Copia de seguridad y restablecer de fábrica =================
+// Colecciones con los datos de cuidado (las mismas que permiten las reglas de Firestore)
+const DATA_COLS = {
+  medications: 'remedios', doseLogs: 'dosis marcadas', appointments: 'controles', exams: 'exámenes',
+  therapies: 'terapias', therapyPlans: 'días de terapia', sessions: 'visitas de terapia', logs: 'bitácora',
+  reminders: 'recordatorios', professionals: 'profesionales', emergency: 'ficha de emergencia', attachments: 'fotos y documentos',
+};
+const ROLES_OK = ['admin', 'editor', 'viewer'];
+
+function dataSection() {
+  return section('Datos', html`<div class="card list">
+    <button class="li li-link" data-action="backup-export"><span class="li-ic">${ic('download')}</span><span class="li-main"><b>Descargar copia de seguridad</b><small>Un archivo con todo lo registrado, para guardarlo</small></span></button>
+    <label class="li li-link" role="button"><span class="li-ic">${ic('upload')}</span><span class="li-main"><b>Restaurar desde una copia</b><small>Vuelve a cargar un archivo descargado antes</small></span>
+      <input type="file" accept="application/json,.json" hidden data-restore /></label>
+  </div>
+  <div class="card list danger-zone">
+    <button class="li li-link" data-action="factory-reset"><span class="li-ic">${ic('trash')}</span><span class="li-main"><b>Restablecer de fábrica</b><small>Borra todos los datos y deja la app como recién instalada</small></span></button>
+  </div>`);
+}
+
+async function exportBackup() {
+  const b = state.backend;
+  const data = {};
+  let count = 0;
+  for (const col of [...Object.keys(DATA_COLS), 'members']) { data[col] = await b.getAll(col); count += data[col].length; }
+  data.config = [{ id: 'app', patientName: state.appConfig.patientName || '' }];
+  const json = JSON.stringify({ app: 'cuidando-mama', version: 1, exportedAt: new Date().toISOString(), data });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+  a.download = `cuidando-mama-copia-${today()}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  return count;
+}
+
+// Hoja con barra de progreso para tareas largas
+function progressSheet(title) {
+  const { el } = openSheet({ title, body: html`<p class="muted" data-msg>Preparando…</p><div class="progress"><i data-bar></i></div><p class="muted small">No cierres la app hasta que termine.</p>` });
+  return {
+    step(msg, frac) { el.querySelector('[data-msg]').textContent = msg; el.querySelector('[data-bar]').style.width = `${Math.round(frac * 100)}%`; },
+    done: () => closeTop(),
+  };
+}
+
+async function restoreBackup(file) {
+  let j;
+  try { j = JSON.parse(await file.text()); } catch { return toast('Ese archivo no es una copia de la app', { kind: 'error' }); }
+  if (j?.app !== 'cuidando-mama' || !j.data || typeof j.data !== 'object') return toast('Ese archivo no es una copia de la app', { kind: 'error' });
+  const valid = (d) => d && typeof d === 'object' && typeof d.id === 'string' && d.id && !d.id.includes('/');
+  const plan = [];
+  for (const col of Object.keys(DATA_COLS)) if (Array.isArray(j.data[col])) plan.push([col, j.data[col].filter(valid)]);
+  if (Array.isArray(j.data.members)) plan.push(['members', j.data.members.filter((m) => valid(m) && ROLES_OK.includes(m.role)).map((m) => ({ ...m, id: m.id.toLowerCase() }))]);
+  const total = plan.reduce((n, [, l]) => n + l.length, 0);
+  const when = j.exportedAt ? fmt(toStr(new Date(j.exportedAt)), { long: true, year: true }) : 'fecha desconocida';
+  if (!(await confirmSheet({ title: 'Restaurar copia', message: `Copia del ${when} con ${total} registros. Se cargan sobre los datos actuales: lo que tenga el mismo registro se reemplaza y lo demás se mantiene.`, ok: 'Restaurar' }))) return;
+  const pg = progressSheet('Restaurando copia');
+  try {
+    let n = 0;
+    for (const [col, docs] of plan) {
+      pg.step(`Cargando ${DATA_COLS[col] || 'usuarios'}…`, n / (total || 1));
+      if (docs.length) await state.backend.bulkSet(col, docs, (k) => pg.step(`Cargando ${DATA_COLS[col] || 'usuarios'}…`, (n + k) / (total || 1)));
+      n += docs.length;
+    }
+    const name = j.data.config?.find?.((c) => c.id === 'app')?.patientName;
+    if (name) await db.set('config', 'app', { patientName: String(name) }, { merge: true });
+    await pg.done();
+    toast(`Copia restaurada: ${total} registros`);
+  } catch (e) {
+    console.error(e); await pg.done();
+    toast('No se pudo terminar de restaurar: ' + (e.code || e.message || e), { kind: 'error' });
+  }
+}
+
+function factoryReset() {
+  const demo = state.backend.kind === 'local';
+  openSheet({
+    title: 'Restablecer de fábrica',
+    body: html`
+      <div class="callout warn"><p>Se borra <b>todo</b> lo registrado de ${patientName()}: remedios y dosis, controles, exámenes, terapias y visitas, bitácora, recordatorios, profesionales, ficha de emergencia, fotos y el nombre de la paciente. ${demo ? '' : `También desaparece de los celulares de todos y, en unos minutos, del calendario "Salud ${patientName()}".`} <b>No se puede deshacer.</b></p></div>
+      <label class="check-row"><input type="checkbox" data-opt="backup" checked /><span><b>Descargar antes una copia de seguridad</b><br><small class="muted">Recomendado: con ella puedes recuperar todo después.</small></span></label>
+      <label class="check-row"><input type="checkbox" data-opt="members" /><span><b>Quitar también el acceso a las personas invitadas</b><br><small class="muted">Tú sigues entrando como administrador/a.</small></span></label>
+      <p class="mt">Para confirmar, escribe <b>BORRAR</b>:</p>
+      <input class="confirm-word" data-word autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="BORRAR" />`,
+    footer: html`<button class="btn ghost" data-close-reset>Cancelar</button><button class="btn danger" data-go disabled>${ic('trash')} Borrar todo</button>`,
+    onMount(el, close) {
+      const goBtn = el.querySelector('[data-go]');
+      const word = el.querySelector('[data-word]');
+      word.addEventListener('input', () => { goBtn.disabled = word.value.trim().toUpperCase() !== 'BORRAR'; });
+      el.querySelector('[data-close-reset]').onclick = () => close();
+      goBtn.onclick = async () => {
+        const backup = el.querySelector('[data-opt="backup"]').checked;
+        const members = el.querySelector('[data-opt="members"]').checked;
+        await close();
+        runReset({ backup, members });
+      };
+    },
+  });
+}
+
+async function runReset({ backup, members }) {
+  const b = state.backend;
+  if (backup) {
+    try { const n = await exportBackup(); toast(`Copia descargada (${n} registros)`); }
+    catch (e) { console.error(e); if (!(await confirmSheet({ title: 'No se pudo descargar la copia', message: '¿Quieres borrar igual, sin copia?', ok: 'Borrar sin copia', danger: true }))) return; }
+  }
+  const cols = Object.keys(DATA_COLS);
+  const pg = progressSheet('Borrando datos');
+  try {
+    for (let i = 0; i < cols.length; i++) {
+      pg.step(`Borrando ${DATA_COLS[cols[i]]}…`, i / (cols.length + 1));
+      await b.clear(cols[i]);
+    }
+    pg.step('Últimos ajustes…', cols.length / (cols.length + 1));
+    if (members) await b.clear('members', { except: [state.user.email] });
+    await b.remove('config', 'app');
+    pg.step('Listo', 1);
+    await pg.done();
+    toast('Listo: la app quedó como recién instalada');
+    go('#/hoy');
+  } catch (e) {
+    console.error(e); await pg.done();
+    toast('Se borró solo una parte: ' + (e.code || e.message || e) + '. Vuelve a intentarlo.', { kind: 'error' });
+  }
+}
+
 document.addEventListener('change', async (e) => {
+  if (e.target.matches?.('[data-restore]')) {
+    const f = e.target.files?.[0]; e.target.value = '';
+    if (f) restoreBackup(f);
+    return;
+  }
   const k = e.target.dataset?.pref;
   if (!k) return;
   const prefs = { ...(state.me?.prefs || {}), [k]: e.target.checked };

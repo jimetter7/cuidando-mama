@@ -15,7 +15,7 @@ App familiar para organizar todo lo médico de mamá después del ACV: remedios,
 |---|---|
 | **Hoy** | Saludo, alertas (retiro atrasado, examen por agendar, dosis sin marcar), checklist de remedios del día con quién marcó cada dosis, y lo que viene en la semana. |
 | **Remedios** | Nombre, dosis, horarios, cómo tomarlo, quién lo recetó, **fecha del próximo retiro en el consultorio** y cada cuántos días. Botón "Retirado" que calcula el siguiente retiro. Adherencia de los últimos 7 días. Foto de la receta. |
-| **Citas → Agenda** | Todo junto: controles, exámenes, terapias y retiros de los próximos 30 días. |
+| **Citas → Calendario** | Calendario del mes, como Google Calendar (en el computador se ven los eventos escritos en cada día; en el celular, puntos de colores). Al tocar un día se abre el **resumen de ese día**: controles, exámenes, terapias, retiros, recordatorios, licencias, dosis marcadas y bitácora, con botones para agregar algo a esa fecha. El botón **Lista** muestra los próximos 30 días. |
 | **Citas → Controles** | Fecha, hora, especialidad, profesional, lugar, motivo, quién acompaña, indicaciones del médico. "Agendar próximo" copia los datos. |
 | **Citas → Exámenes** | Por agendar (con fecha límite) → agendado → realizado/resultado. Preparación (ayuno, etc.) y fotos de la orden/resultado. |
 | **Terapias** | Por especialidad (kine, fono, TO…), cada una con sus opciones: por ejemplo "María Ignacia" (particular) y "Kine del consultorio". Defines qué días le toca (ej. lunes a viernes) y la app pregunta **"¿Con quién tuvo kinesiología hoy?"**: tocas la opción o **"Hoy no le tocaba"**. Si nadie responde, llega un aviso a la hora elegida. También: registro de cada visita (llegó, se fue, qué trabajaron) y **resumen mensual de lo que se debe** si es particular. |
@@ -23,6 +23,7 @@ App familiar para organizar todo lo médico de mamá después del ACV: remedios,
 | **Recordatorios** | Licencias médicas (calcula cuándo terminan y avisa antes para renovarlas), trámites, pagos, recetas, vacunas, compras u otros. Se pueden repetir cada semana, mes o año, y cada uno elige con cuánta anticipación avisar. |
 | **Ficha de emergencia** | Diagnósticos, ACV, alergias, grupo sanguíneo, previsión, remedios actuales (automático) y contactos. Imprimible. |
 | **Profesionales** | Directorio con llamar/WhatsApp. Se agregan solos al escribirlos en cualquier formulario. |
+| **Ajustes → Datos** | **Copia de seguridad** (descarga un archivo con todo), **Restaurar** desde ese archivo y **Restablecer de fábrica** (borra todo y deja la app como nueva; pide escribir BORRAR y ofrece descargar una copia antes). Solo para quien administra. |
 | **Usuarios** | Invitas por correo Gmail con permiso **Administrador**, **Editor** o **Solo lectura**. |
 | **Avisos push** | Hora de los remedios, dosis sin marcar, retiro (2 días antes y el mismo día), control (día anterior y 2 h antes), examen + preparación, terapia (1 h antes), "registra la visita" y recordatorios (con la anticipación elegida, el mismo día y al día siguiente si no se marcó). Cada persona elige cuáles recibir. |
 | **Google Calendar** | Calendario compartido **"Salud Mamá"** que se llena solo. Aparece en el Google Calendar de cada usuario. |

@@ -72,4 +72,31 @@ export const firebaseBackend = {
     await b.commit();
   },
   async query(col, field, value) { return snapList(await F.getDocs(F.query(F.collection(db, col), F.where(field, '==', value)))); },
+  async range(col, field, from, to) { return snapList(await F.getDocs(F.query(F.collection(db, col), F.where(field, '>=', from), F.where(field, '<=', to)))); },
+  // Todo el contenido de una colección (para la copia de seguridad). Las fechas de Firestore pasan a milisegundos.
+  async getAll(col) {
+    const plain = (v) => (v && typeof v.toMillis === 'function' ? v.toMillis() : Array.isArray(v) ? v.map(plain) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x)])) : v);
+    return snapList(await F.getDocs(F.collection(db, col))).map(plain);
+  },
+  // Escribe muchos documentos de una vez (restaurar una copia)
+  async bulkSet(col, docs, onStep) {
+    for (let i = 0; i < docs.length; i += 300) {
+      const b = F.writeBatch(db);
+      for (const { id, updatedAt, ...d } of docs.slice(i, i + 300)) b.set(F.doc(db, col, id), { ...clean(d), updatedAt: F.serverTimestamp() });
+      await b.commit(); onStep?.(Math.min(docs.length, i + 300));
+    }
+  },
+  // Borra toda una colección (menos los ids indicados). Devuelve cuántos borró.
+  async clear(col, { except = [] } = {}, onStep) {
+    const docs = (await F.getDocs(F.collection(db, col))).docs.filter((d) => !except.includes(d.id));
+    for (let i = 0; i < docs.length; i += 200) {
+      const b = F.writeBatch(db);
+      for (const d of docs.slice(i, i + 200)) {
+        b.delete(d.ref);
+        if (TOMBSTONE.has(col)) b.set(F.doc(db, 'deletions', `${col}_${d.id}`), { col, docId: d.id, at: F.serverTimestamp() });
+      }
+      await b.commit(); onStep?.(Math.min(docs.length, i + 200));
+    }
+    return docs.length;
+  },
 };

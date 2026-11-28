@@ -521,3 +521,52 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); box-sh
 .weekdays { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
 .wd { min-height: 46px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--surface); color: inherit; font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; }
 .wd.on { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+
+/* ---------- Calendario mensual ---------- */
+.main.wide { max-width: 1120px; }
+@media (min-width: 900px) { .main.wide { margin-left: max(250px, calc(50% - 560px + 115px)); } }
+.cal-bar { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; flex-wrap: wrap; }
+.cal-bar .lead { margin: 0; }
+.cal-title { font-size: 21px; font-weight: 800; min-width: 150px; text-align: center; }
+.card.cal { padding: 8px; }
+.cal-head, .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.cal-head span { text-align: center; font-size: 12.5px; font-weight: 800; color: var(--muted); text-transform: uppercase; padding: 4px 0 8px; }
+.cal-grid { gap: 3px; }
+.cal-cell { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; min-height: 62px; padding: 5px 2px 6px; border: 0; border-radius: 12px; background: var(--surface-2); color: inherit; font: inherit; cursor: pointer; overflow: hidden; text-align: left; }
+.cal-cell:hover { filter: brightness(.97); }
+.cal-cell.past { background: color-mix(in srgb, var(--surface-2) 55%, var(--surface)); }
+.cal-cell.other { opacity: .45; }
+.cal-num { display: grid; place-items: center; min-width: 28px; height: 28px; border-radius: 99px; font-weight: 800; font-size: 15px; }
+.cal-cell.today .cal-num { background: var(--primary); color: var(--on-primary); }
+.cal-cell.today { box-shadow: inset 0 0 0 2px var(--primary); }
+.cal-span { position: absolute; left: 0; right: 0; top: 0; height: 4px; background: var(--c); opacity: .8; }
+.cal-dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; max-width: 100%; }
+.cal-dots i { width: 7px; height: 7px; border-radius: 99px; background: var(--c); }
+.cal-evs { display: none; }
+.cal-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; justify-content: center; margin: 2px 0 8px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.cal-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.cal-legend i { width: 9px; height: 9px; border-radius: 99px; background: var(--c); }
+/* Pantallas anchas: se ven los eventos escritos en cada día, como Google Calendar */
+@media (min-width: 720px) {
+  .cal-cell { min-height: 118px; align-items: stretch; padding: 6px; }
+  .cal-num { align-self: flex-start; }
+  .cal-dots { display: none; }
+  .cal-evs { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .cal-ev { display: block; padding: 2px 6px; border-radius: 6px; background: var(--cs); color: var(--c); font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 3px solid var(--c); }
+  .cal-ev i { font-style: normal; opacity: .8; }
+  .cal-ev.off { opacity: .55; text-decoration: line-through; }
+  .cal-more { font-size: 11.5px; color: var(--muted); font-weight: 700; padding-left: 4px; }
+}
+@media (min-width: 1100px) { .cal-cell { min-height: 132px; } }
+.tl-item.off { opacity: .6; }
+.tl-time .tag { margin-top: 2px; align-self: flex-end; }
+.day-adds { gap: 8px; }
+.sheet .timeline { margin-bottom: 4px; }
+/* Zona de restablecer */
+.danger-zone { border: 1.5px solid var(--danger-soft); }
+.danger-zone .li-ic { background: var(--danger-soft); color: var(--danger); }
+.confirm-word { width: 100%; min-height: 48px; padding: 0 14px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--surface); color: inherit; font: inherit; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.check-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; }
+.check-row input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--primary); flex: none; }
+.progress { height: 10px; border-radius: 99px; background: var(--surface-2); overflow: hidden; margin: 10px 0; }
+.progress > i { display: block; height: 100%; width: 0; background: var(--danger); transition: width .2s; }

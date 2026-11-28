@@ -47,6 +47,7 @@ export const db = {
   remove: (col, id) => state.backend.remove(col, id),
   query: (col, f, v) => state.backend.query(col, f, v),
   get: (col, id) => state.backend.getDoc(col, id),
+  range: (col, f, from, to) => state.backend.range(col, f, from, to),
 };
 
 // ---------- Lecturas útiles ----------

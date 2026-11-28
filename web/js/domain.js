@@ -163,6 +163,106 @@ export function upcoming(from = today(), days = 14) {
   return out.sort((a, b) => (a.date + (a.time || '00:00')).localeCompare(b.date + (b.time || '00:00')));
 }
 
+// ---------- Calendario: todo lo que hubo o habrá cada día ----------
+// Devuelve un Map 'AAAA-MM-DD' → lista de eventos (pasados y futuros) entre from y to.
+// Cada evento: { type, icon?, time?, end?, title, sub, href, tag?: [texto, clase], off?, plan?, span? }
+export function calendarEvents(from, to) {
+  const map = new Map();
+  const t = today();
+  const add = (date, it) => { if (!date || date < from || date > to) return; if (!map.has(date)) map.set(date, []); map.get(date).push({ date, ...it }); };
+
+  for (const a of state.appointments) {
+    const tag = a.status === 'realizado' ? ['Realizado', 'ok'] : a.status === 'cancelado' ? ['Cancelado', ''] : a.date < t ? ['¿Se hizo?', 'warn'] : null;
+    add(a.date, { type: 'appt', time: a.time, title: a.specialty || 'Control médico', sub: [proName(a.professionalId), a.modality === 'tele' ? 'Teleconsulta' : a.modality === 'domicilio' ? 'A domicilio' : a.place].filter(Boolean).join(' · '), href: `#/control/${a.id}`, tag, off: a.status === 'cancelado' });
+  }
+  for (const e of state.exams) {
+    if (e.status !== 'pendiente' && e.scheduledDate) add(e.scheduledDate, { type: 'exam', time: e.scheduledTime, title: e.name, sub: [e.place, e.status === 'agendado' && e.preparation ? 'Requiere preparación' : ''].filter(Boolean).join(' · '), href: `#/examen/${e.id}`, tag: e.status === 'agendado' ? (e.scheduledDate < t ? ['¿Se hizo?', 'warn'] : null) : [EXAM_STATUS[e.status], 'ok'] });
+    else if (e.status === 'pendiente' && e.dueBy) add(e.dueBy, { type: 'exam', title: `Plazo: ${e.name}`, sub: 'Examen por agendar', href: `#/examen/${e.id}`, tag: ['Por agendar', 'warn'] });
+  }
+
+  // Terapias registradas
+  const sessByDate = {};
+  for (const s of state.sessions) {
+    if (!s.date || s.date < from || s.date > to) continue;
+    (sessByDate[s.date] ||= []).push(s);
+    const th = byId('therapies', s.therapyId);
+    if (s.status === 'sinterapia') {
+      const p = (state.therapyPlans || []).find((x) => x.id === s.planId);
+      add(s.date, { type: 'ther', title: p?.type || 'Terapia', sub: 'Ese día no le tocaba', href: '#/terapias', tag: ['No le tocaba', ''], off: true });
+      continue;
+    }
+    add(s.date, {
+      type: 'ther', time: s.start, end: s.end, title: th?.type || 'Terapia',
+      sub: [th ? therapyWho(th) : '', s.notes].filter(Boolean).join(' · '),
+      href: th ? `#/terapia/${th.id}` : '#/terapias',
+      tag: s.status === 'realizada' ? (s.fee || th?.fee ? (s.paid ? ['Pagada', 'ok'] : ['Por pagar', 'warn']) : ['Realizada', 'ok']) : [SESSION_STATUS[s.status] || s.status, ''],
+      off: s.status !== 'realizada',
+    });
+  }
+  // Terapias programadas (horario fijo o "le toca") que aún no tienen registro
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    const ss = sessByDate[d] || [];
+    // Especialidades que ya tienen algo registrado ese día (con cualquiera de sus opciones, o "no le tocaba")
+    const doneTypes = new Set(ss.map((s) => normType(byId('therapies', s.therapyId)?.type || (state.therapyPlans || []).find((p) => p.id === s.planId)?.type)));
+    const fixed = new Set();
+    for (const th of state.therapies) for (const sl of therapyOn(th, d)) {
+      fixed.add(normType(th.type));
+      if (doneTypes.has(normType(th.type))) continue;
+      add(d, { type: 'ther', time: sl.start, end: sl.end, title: th.type || 'Terapia', sub: therapyWho(th), href: `#/terapia/${th.id}`, tag: d < t ? ['Sin registrar', 'warn'] : null });
+    }
+    for (const p of state.therapyPlans || []) {
+      if (!planOn(p, d) || fixed.has(normType(p.type)) || planAnswers(p, d).length) continue;
+      add(d, { type: 'ther', title: p.type, sub: planItems(p).map(therapyWho).filter(Boolean).join(' o ') || 'Le toca terapia', href: '#/terapias', plan: p, tag: d < t ? ['Sin registrar', 'warn'] : d === t ? ['Por registrar', 'warn'] : null });
+    }
+  }
+
+  // Remedios: inicio/fin de tratamientos y retiros (hechos, próximos y los siguientes calculados)
+  const pick = {}, picked = {};
+  for (const m of state.medications) {
+    if (m.startDate && m.endDate) add(m.startDate, { type: 'med', icon: 'pill', title: `Empieza: ${m.name}`, sub: [m.dose, `hasta el ${fmt(m.endDate)}`].filter(Boolean).join(' · '), href: `#/remedio/${m.id}` });
+    if (m.endDate) add(m.endDate, { type: 'med', icon: 'pill', title: `Último día: ${m.name}`, sub: m.dose || '', href: `#/remedio/${m.id}` });
+    for (const p of m.pickups || []) if (p.date >= from && p.date <= to) (picked[p.date] ||= []).push({ m, by: p.by });
+    if (!isMedActive(m) || !m.nextPickupDate) continue;
+    let d = m.nextPickupDate;
+    for (let i = 0; i < 24 && d <= to; i++) {
+      if (d >= from) (pick[d] ||= []).push({ m, first: i === 0 });
+      if (!(Number(m.pickupEveryDays) > 0)) break;
+      d = addDays(d, Number(m.pickupEveryDays));
+    }
+  }
+  for (const [date, list] of Object.entries(picked)) {
+    const by = [...new Set(list.map((x) => x.by).filter(Boolean))].join(', ');
+    add(date, { type: 'pickup', title: 'Retiró medicamentos', sub: [list.map((x) => x.m.name).join(', '), by].filter(Boolean).join(' · '), href: '#/remedios', tag: ['Hecho', 'ok'] });
+  }
+  for (const [date, list] of Object.entries(pick)) {
+    add(date, { type: 'pickup', title: 'Retirar medicamentos', sub: list.map((x) => x.m.name).join(', '), href: '#/remedios', tag: date < t ? ['Atrasado', 'danger'] : list.every((x) => !x.first) ? ['Estimado', ''] : null });
+  }
+
+  // Recordatorios (con sus repeticiones futuras) y licencias (todos los días que dura)
+  for (const r of state.reminders || []) {
+    const rt = remType(r);
+    const href = `#/recordatorio/${r.id}`;
+    const date = remDate(r);
+    if (r.type === 'licencia' && r.startDate && date) {
+      add(r.startDate, { type: 'rem', icon: rt.icon, title: `Empieza: ${remTitle(r)}`, sub: `${r.days} días, hasta el ${fmt(date)}`, href });
+      const a = r.startDate > from ? addDays(r.startDate, 1) : from;
+      for (let d = a; d < date && d <= to; d = addDays(d, 1)) add(d, { type: 'rem', icon: rt.icon, span: true, title: remTitle(r), sub: `Día ${diffDays(r.startDate, d) + 1} de ${r.days}`, href });
+    }
+    if (date) add(date, { type: 'rem', icon: rt.icon, time: r.time, title: r.type === 'licencia' ? `Termina: ${remTitle(r)}` : remTitle(r), sub: [rt.label, r.repeat && r.repeat !== 'none' ? REPEAT[r.repeat] : ''].filter(Boolean).join(' · '), href, tag: r.done ? ['Hecho', 'ok'] : date < t ? ['Atrasado', 'danger'] : null });
+    if (r.lastDone && r.lastDone !== date) add(r.lastDone, { type: 'rem', icon: rt.icon, title: remTitle(r), sub: [rt.label, r.lastDoneBy ? firstWord(r.lastDoneBy) : ''].filter(Boolean).join(' · '), href, tag: ['Hecho', 'ok'] });
+    if (!r.done && date && r.repeat && r.repeat !== 'none') {
+      let d = nextDate(date, r.repeat, r.anchorDay);
+      for (let i = 0; i < 60 && d && d <= to; i++, d = nextDate(d, r.repeat, r.anchorDay)) add(d, { type: 'rem', icon: rt.icon, time: r.time, title: remTitle(r), sub: [rt.label, REPEAT[r.repeat]].join(' · '), href });
+    }
+  }
+
+  const order = (x) => (x.span ? '0' : x.time ? '2' + x.time : '1');
+  for (const list of map.values()) list.sort((a, b) => order(a).localeCompare(order(b)));
+  return map;
+}
+const firstWord = (s) => (s || '').split(' ')[0];
+export const dayEvents = (date) => calendarEvents(date, date).get(date) || [];
+
 // ---------- Alertas para la portada ----------
 export function alerts() {
   const out = [];
