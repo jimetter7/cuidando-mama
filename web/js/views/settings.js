@@ -13,6 +13,26 @@ export const PREFS = {
   reminders: { label: 'Recordatorios', desc: 'Licencias, trámites, pagos y otros, con la anticipación elegida' },
 };
 
+// Qué se manda a Google Calendar (lo lee el robot desde config/app.calendar)
+export const CAL_CATS = {
+  appt: { label: 'Controles médicos', desc: 'Con ✓ si se realizó y ✗ si se canceló', def: true },
+  exam: { label: 'Exámenes', desc: 'Agendados y realizados', def: true },
+  ther: { label: 'Terapias', desc: 'Agendadas, "le toca", ✓ realizadas, ✗ canceladas y ❔ sin registrar', def: true },
+  pick: { label: 'Retiros de remedios', desc: 'Próximos y ✓ ya retirados', def: true },
+  rem: { label: 'Recordatorios y licencias', desc: 'Trámites, pagos, resultados, licencias…', def: true },
+  dose: { label: 'Horario de cada remedio', desc: 'Un evento diario por cada hora de remedios (puede llenar mucho el calendario)', def: false },
+};
+const calCat = (k) => state.appConfig.calendar?.[k] ?? CAL_CATS[k].def;
+function calCatsBlock() {
+  const admin = isAdmin();
+  return html`<h4 class="mt">Qué se anota en el calendario</h4>
+    <div class="list">${Object.entries(CAL_CATS).map(([k, c]) => html`
+      <label class="li switch-row"><span class="li-main"><b>${c.label}</b><small>${c.desc}</small></span>
+        <span class="switch"><input type="checkbox" data-calcat="${k}" ${calCat(k) ? 'checked' : ''} ${admin ? '' : 'disabled'} /><span class="track"><span class="knob"></span></span></span></label>`)}
+    </div>
+    <p class="muted small">${admin ? 'Vale para todos. Los cambios llegan al calendario en unos 15 minutos.' : 'Solo quien administra la app puede cambiar esto.'}</p>`;
+}
+
 let installEvt = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; window.dispatchEvent(new Event('installable')); });
 export const canInstall = () => !!installEvt;
@@ -42,11 +62,12 @@ export function render() {
           <span class="switch"><input type="checkbox" data-pref="${k}" ${prefs[k] !== false ? 'checked' : ''} /><span class="track"><span class="knob"></span></span></span></label>`)}
       </div><p class="muted small pad">Cada persona elige sus propios avisos. Los envía un robot cada 15 minutos.</p>`)}
       ${section('Google Calendar', html`<div class="card">
-        ${demo ? html`<p class="muted">En la versión real, todo lo que agendes aquí (controles, exámenes, terapias y retiros) aparece solo en un calendario compartido <b>"Salud ${patientName()}"</b> en el Google Calendar de cada usuario.</p>`
+        ${demo ? html`<p class="muted">En la versión real, lo que elijas abajo aparece solo en un calendario compartido <b>"Salud ${patientName()}"</b> en el Google Calendar de cada usuario.</p>${calCatsBlock()}`
           : sc.calendarId ? html`<p class="row">${ic('checkCircle', 'ok-ic')} <b>Calendario "Salud ${patientName()}" conectado</b></p>
             <p class="muted small">Última sincronización: ${fmtTs(sc.lastCalendarSync)}</p>
             ${sc.calendarError ? html`<div class="callout warn"><p>${sc.calendarError}</p></div>` : ''}
             <a class="btn soft block mt" href="${calUrl}" target="_blank" rel="noopener">${ic('calPlus')} Agregar a mi Google Calendar</a>
+            ${calCatsBlock()}
             <p class="muted small mt">Tip: en Google Calendar → Configuración → "Salud ${patientName()}" → Notificaciones, elige "30 minutos antes" para tener un segundo recordatorio.</p>`
           : html`<p class="muted">Aún no se crea el calendario. Se crea solo cuando el robot de GitHub corre por primera vez (ver README, paso 5).</p>
             ${sc.calendarError ? html`<div class="callout warn"><p>${sc.calendarError}</p></div>` : ''}`}
@@ -231,6 +252,14 @@ document.addEventListener('change', async (e) => {
   if (e.target.matches?.('[data-restore]')) {
     const f = e.target.files?.[0]; e.target.value = '';
     if (f) restoreBackup(f);
+    return;
+  }
+  const cat = e.target.dataset?.calcat;
+  if (cat) {
+    const calendar = Object.fromEntries(Object.keys(CAL_CATS).map((k) => [k, calCat(k)]));
+    calendar[cat] = e.target.checked;
+    try { await db.set('config', 'app', { calendar }, { merge: true }); toast('Guardado: se aplica en el calendario en unos minutos'); }
+    catch { toast('No se pudo guardar', { kind: 'error' }); e.target.checked = !e.target.checked; }
     return;
   }
   const k = e.target.dataset?.pref;

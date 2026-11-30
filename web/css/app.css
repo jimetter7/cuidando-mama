@@ -570,3 +570,13 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); box-sh
 .check-row input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--primary); flex: none; }
 .progress { height: 10px; border-radius: 99px; background: var(--surface-2); overflow: hidden; margin: 10px 0; }
 .progress > i { display: block; height: 100%; width: 0; background: var(--danger); transition: width .2s; }
+
+/* ---------- Remedios: nota importante y "por revisar" ---------- */
+.med-note { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0 0; padding: 9px 12px; border-radius: 12px; background: var(--warn-soft); color: var(--warn); font-weight: 700; font-size: 14.5px; }
+.med-note .ic { width: 18px; height: 18px; flex: none; margin-top: 1px; }
+.warn-txt { display: flex; align-items: center; gap: 5px; color: var(--warn) !important; font-weight: 700; }
+.warn-txt .ic { width: 15px; height: 15px; flex: none; }
+.med-card.review { border: 1.5px solid var(--warn-soft); }
+.med-card.review > a { color: inherit; }
+.med-card.review .row-wrap { margin-top: 10px; }
+.tag.info { white-space: nowrap; }

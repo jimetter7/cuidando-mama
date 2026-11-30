@@ -49,9 +49,9 @@ const sessionFields = (t) => [
 export function newSession(therapyId, s, { date = today() } = {}) {
   const t = therapyId ? byId('therapies', therapyId) : null;
   const slot = t && therapyOn(t, date)[0];
-  const defaults = s || { therapyId, date, start: slot?.start || '', end: slot?.end || (slot || date !== today() ? '' : nowTime()), status: 'realizada' };
+  const defaults = s || { therapyId, date, start: slot?.start || '', end: slot?.end || (slot || date !== today() ? '' : nowTime()), status: date > today() ? 'programada' : 'realizada' };
   formSheet({
-    title: s ? 'Editar visita' : `Registrar visita${t ? ' · ' + (t.type || '') : ''}`,
+    title: s ? 'Editar visita' : `${date > today() ? 'Agendar terapia' : 'Registrar visita'}${t ? ' · ' + (t.type || '') : ''}`,
     fields: sessionFields(t), values: defaults,
     async onSave(v) {
       const tid = therapyId || v.therapyId;
@@ -215,7 +215,7 @@ export function renderDetail({ id }) {
           <div class="card">
             <div class="month-sum">
               <div><b>${done.length}</b><small>realizadas</small></div>
-              <div><b>${list.length - done.length}</b><small>canceladas</small></div>
+              <div><b>${list.filter((s) => s.status === 'cancelada' || s.status === 'ausente').length}</b><small>canceladas</small></div>
               ${t.fee ? html`<div><b>${money(done.length * t.fee)}</b><small>total</small></div>
               <div class="${unpaid.length ? 'warn' : 'ok'}"><b>${money(unpaid.length * t.fee)}</b><small>por pagar</small></div>` : ''}
             </div>
@@ -241,9 +241,18 @@ registerActions({
     const slot = therapyOn(t, date)[0];
     el.disabled = true;
     try {
-      const id = await db.add('sessions', { therapyId: t.id, planId: plan, date, status: 'realizada', start: slot?.start || '', end: slot?.end || '', notes: '', professionalId: t.professionalId || '', fee: t.fee || null });
+      // Si esa visita estaba agendada, se marca como realizada en vez de crear otra
+      const sched = state.sessions.find((s) => s.therapyId === t.id && s.date === date && s.status === 'programada');
+      let undo;
+      if (sched) {
+        await db.update('sessions', sched.id, { status: 'realizada', planId: plan });
+        undo = () => db.update('sessions', sched.id, { status: 'programada' });
+      } else {
+        const id = await db.add('sessions', { therapyId: t.id, planId: plan, date, status: 'realizada', start: slot?.start || '', end: slot?.end || '', notes: '', professionalId: t.professionalId || '', fee: t.fee || null });
+        undo = () => db.remove('sessions', id);
+      }
       if (navigator.vibrate) navigator.vibrate(15);
-      toast(`Registrado: ${t.type} con ${therapyWho(t) || 'la terapeuta'}`, { undo: () => db.remove('sessions', id) });
+      toast(`Registrado: ${t.type} con ${therapyWho(t) || 'la terapeuta'}`, { undo });
     } catch (e) { el.disabled = false; toast('No se pudo guardar', { kind: 'error' }); }
   },
   async 'plan-skip'(el) {

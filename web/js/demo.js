@@ -16,7 +16,8 @@ export function seedDemo(b) {
     { id: 'p4', name: 'Dr. Andrés Soto', specialty: 'Medicina general', institution: 'CESFAM (ejemplo)' },
   ]);
   b.seed('medications', [
-    { id: 'm1', name: 'Losartán', dose: '50 mg', amount: '1 comprimido', form: 'comprimido', times: ['08:00', '20:00'], withFood: 'indiferente', prescriberId: 'p4', pickupPlace: 'CESFAM', nextPickupDate: d(2), pickupEveryDays: 30, pickupNotes: 'Carnet y receta', active: true },
+    { id: 'm1', name: 'Losartán', dose: '50 mg', amount: '1 comprimido', form: 'comprimido', times: ['08:00', '20:00'], withFood: 'indiferente', prescriberId: 'p4', pickupPlace: 'CESFAM', nextPickupDate: d(2), pickupEveryDays: 30, pickupNotes: 'Carnet y receta', importantNote: 'Pedir receta renovada al médico antes del próximo retiro', active: true },
+    { id: 'm9', name: 'Amoxicilina', dose: '500 mg', amount: '1 cápsula', form: 'cápsula', times: ['09:00', '21:00'], prescriberId: 'p4', startDate: d(-12), endDate: d(-3), status: 'uso', active: true },
     { id: 'm2', name: 'Aspirina', dose: '100 mg', amount: '1 comprimido', form: 'comprimido', times: ['14:00'], withFood: 'con comida', prescriberId: 'p1', pickupPlace: 'CESFAM', nextPickupDate: d(2), pickupEveryDays: 30, active: true },
     { id: 'm3', name: 'Atorvastatina', dose: '20 mg', amount: '1 comprimido', form: 'comprimido', times: ['20:00'], prescriberId: 'p1', pickupPlace: 'CESFAM', nextPickupDate: d(16), pickupEveryDays: 30, active: true },
     { id: 'm4', name: 'Omeprazol', dose: '20 mg', amount: '1 cápsula', form: 'cápsula', times: ['08:00'], withFood: 'en ayunas', prescriberId: 'p4', pickupPlace: 'Farmacia', active: true },

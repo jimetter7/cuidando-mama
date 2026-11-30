@@ -41,12 +41,29 @@ export function computeReminders(data, now, tz) {
     const names = meds.map((m) => m.name).join(', ');
     const places = [...new Set(meds.map((m) => m.pickupPlace).filter(Boolean))].join(' / ');
     const notes = [...new Set(meds.map((m) => m.pickupNotes).filter(Boolean))].join('. ');
+    // Notas importantes (ej. "pedir receta renovada antes del retiro"): se avisan con una semana de anticipación
+    const important = meds.filter((m) => m.importantNote).map((m) => `${m.name}: ${m.importantNote}`);
+    const imp = important.length ? '\n⚠️ ' + important.join('\n⚠️ ') : '';
+    if (important.length) add({ key: `pick:${date}:note7`, at: zoned(addDays(date, -7), '10:00', tz), category: 'pickups', url: './#/remedios',
+      title: `⚠️ Antes del retiro del ${fmtDate(date)}`, body: important.join('\n') });
     add({ key: `pick:${date}:d2`, at: zoned(addDays(date, -2), '10:00', tz), category: 'pickups', url: './#/remedios',
-      title: `📦 Retiro de remedios el ${fmtDate(date)}`, body: `${names}${places ? ' · ' + places : ''}` });
+      title: `📦 Retiro de remedios el ${fmtDate(date)}`, body: `${names}${places ? ' · ' + places : ''}${imp}` });
     add({ key: `pick:${date}:d0`, at: zoned(date, '08:00', tz), category: 'pickups', url: './#/remedios',
-      title: '📦 Hoy toca retirar remedios', body: `${names}${places ? ' en ' + places : ''}${notes ? '. Llevar: ' + notes : ''}` });
+      title: '📦 Hoy toca retirar remedios', body: `${names}${places ? ' en ' + places : ''}${notes ? '. Llevar: ' + notes : ''}${imp}` });
     add({ key: `pick:${date}:late`, at: zoned(addDays(date, 1), '10:00', tz), category: 'pickups', url: './#/remedios',
       title: '📦 ¿Se retiraron los remedios?', body: `Ayer tocaba retirar ${names}. Márcalo como "Retirado" en la app.` });
+  }
+
+  // ---- Remedios cuyo tratamiento terminó: revisar con el profesional si se sigue dando ----
+  for (const m of data.medications) {
+    const review = m.status === 'revisar' || (m.active !== false && m.status !== 'suspendido' && m.endDate && m.endDate < today && m.reviewAtEnd !== false);
+    if (!review) continue;
+    const since = m.status === 'revisar' ? m.statusSince || today : addDays(m.endDate, 1);
+    const who = proName(m.prescriberId);
+    for (const n of [0, 7]) {
+      add({ key: `medreview:${m.id}:${since}:${n}`, at: zoned(addDays(since, n), '10:00', tz), category: 'pickups', url: `./#/remedio/${m.id}`,
+        title: `💊 Revisar si sigue: ${m.name}`, body: `${n ? 'Sigue pendiente: ' : ''}Terminó el tiempo indicado. Pregunta${who ? ' a ' + who : ' al profesional'} si se lo siguen dando, y márcalo en la app.` });
+    }
   }
 
   // ---- Controles médicos ----
@@ -95,7 +112,7 @@ export function computeReminders(data, now, tz) {
         const who = proName(t.professionalId);
         add({ key: `ther:${t.id}:${date}:${s.start}`, at: zoned(date, s.start, tz) - 3600e3, category: 'therapies', url: `./#/terapia/${t.id}`,
           title: `🧑‍⚕️ ${s.start}: ${t.type || 'Terapia'}`, body: `${who ? 'Viene ' + who : 'Terapia de ' + pname}${s.end ? ` (${s.start}–${s.end})` : ''}` });
-        const logged = (data.sessions || []).some((x) => x.therapyId === t.id && x.date === date);
+        const logged = (data.sessions || []).some((x) => x.therapyId === t.id && x.date === date && x.status !== 'programada');
         if (!logged) {
           const end = s.end ? toMin(s.end) + 30 : toMin(s.start) + 90;
           add({ key: `thervisit:${t.id}:${date}:${s.start}`, at: zoned(date, fromMin(end), tz), category: 'therapies', url: `./#/terapia/${t.id}`,
@@ -104,6 +121,18 @@ export function computeReminders(data, now, tz) {
       }
     }
   }
+  // ---- Visitas de terapia agendadas para un día puntual ----
+  for (const s of data.sessions || []) {
+    if (s.status !== 'programada' || !s.date || !days.includes(s.date)) continue;
+    const t = data.therapies.find((x) => x.id === s.therapyId);
+    const name = t?.type || 'Terapia';
+    const who = t ? t.label || proName(t.professionalId) : '';
+    if (s.start) add({ key: `sess:${s.id}:${s.date}:${s.start}`, at: zoned(s.date, s.start, tz) - 3600e3, category: 'therapies', url: `./#/terapia/${s.therapyId}`,
+      title: `🧑‍⚕️ ${s.start}: ${name}`, body: who ? `Con ${who}` : `Terapia de ${pname}` });
+    const end = s.end ? toMin(s.end) + 30 : s.start ? toMin(s.start) + 90 : toMin('19:00');
+    add({ key: `sessvisit:${s.id}:${s.date}`, at: zoned(s.date, fromMin(Math.min(end, 23 * 60)), tz), category: 'therapies', url: `./#/terapia/${s.therapyId}`,
+      title: `¿Cómo estuvo ${name.toLowerCase()}?`, body: `Marca en la app si se hizo${who ? ' con ' + who : ''} o si se canceló.` });
+  }
   // ---- Días de terapia por especialidad: "¿con quién tuvo kine hoy?" si nadie lo registró ----
   const norm = (s) => (s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   for (const p of data.therapyPlans || []) {
@@ -111,7 +140,7 @@ export function computeReminders(data, now, tz) {
     const ids = new Set(data.therapies.filter((t) => norm(t.type) === norm(p.type)).map((t) => t.id));
     for (const date of days.slice(0, 2)) { // ayer y hoy
       if (!(p.days || []).map(Number).includes(weekday(date)) || (p.startDate && p.startDate > date)) continue;
-      const answered = (data.sessions || []).some((s) => s.date === date && (s.planId === p.id || ids.has(s.therapyId)));
+      const answered = (data.sessions || []).some((s) => s.date === date && s.status !== 'programada' && (s.planId === p.id || ids.has(s.therapyId)));
       if (answered) continue;
       const who = data.therapies.filter((t) => t.active !== false && ids.has(t.id)).map((t) => t.label || proName(t.professionalId)).filter(Boolean);
       add({ key: `plan:${p.id}:${date}`, at: zoned(date, p.askAt || '19:00', tz), category: 'therapies', url: './#/terapias',
@@ -146,5 +175,5 @@ export function computeReminders(data, now, tz) {
   return out;
 }
 
-export const REM_EMOJI = { licencia: '📄', tramite: '🗂️', pago: '💳', receta: '📝', vacuna: '💉', insumos: '🛒', otro: '🔔' };
-export const REM_LABEL = { licencia: 'Licencia médica', tramite: 'Trámite', pago: 'Pago', receta: 'Receta / orden', vacuna: 'Vacuna', insumos: 'Compras / insumos', otro: 'Recordatorio' };
+export const REM_EMOJI = { licencia: '📄', resultados: '🧪', tramite: '🗂️', pago: '💳', receta: '📝', vacuna: '💉', insumos: '🛒', otro: '🔔' };
+export const REM_LABEL = { licencia: 'Licencia médica', resultados: 'Resultados', tramite: 'Trámite', pago: 'Pago', receta: 'Receta / orden', vacuna: 'Vacuna', insumos: 'Compras / insumos', otro: 'Recordatorio' };

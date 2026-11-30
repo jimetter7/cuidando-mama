@@ -15,6 +15,7 @@ export const TYPES = {
 // ---------- Recordatorios varios ----------
 export const REM_TYPES = {
   licencia: { label: 'Licencia médica', icon: 'doc', ph: 'Ej. Licencia de mamá, licencia para cuidarla' },
+  resultados: { label: 'Resultados', icon: 'flask', ph: 'Ej. Retirar resultados del examen, revisar resultados en línea' },
   tramite: { label: 'Trámite', icon: 'folder', ph: 'Ej. Renovar credencial de discapacidad, COMPIN' },
   pago: { label: 'Pago', icon: 'wallet', ph: 'Ej. Pagar Isapre, cuota de la cuidadora' },
   receta: { label: 'Receta / orden', icon: 'edit', ph: 'Ej. Renovar receta retenida, pedir orden' },
@@ -51,15 +52,25 @@ export const remTitle = (r) => r.title || remType(r).label;
 
 export const APPT_STATUS = { programado: 'Programado', realizado: 'Realizado', cancelado: 'Cancelado' };
 export const EXAM_STATUS = { pendiente: 'Por agendar', agendado: 'Agendado', realizado: 'Realizado', resultado: 'Con resultado' };
-export const SESSION_STATUS = { realizada: 'Realizada', cancelada: 'Cancelada', ausente: 'No vino' };
+export const SESSION_STATUS = { realizada: 'Realizada', programada: 'Agendada', cancelada: 'Cancelada', ausente: 'No vino' };
 
 // ---------- Medicamentos ----------
+// Estado: 'uso' | 'revisar' (terminó: preguntar al profesional si sigue) | 'suspendido' | 'terminado'
+export function medState(m, date = today()) {
+  const st = m.status || (m.active === false ? 'suspendido' : 'uso');
+  if (st !== 'uso') return st;
+  if (m.endDate && m.endDate < date) return m.reviewAtEnd === false ? 'terminado' : 'revisar';
+  return 'uso';
+}
+export const MED_STATE = { uso: 'En uso', revisar: 'Por revisar', suspendido: 'Suspendido', terminado: 'Terminado' };
 export function isMedActive(m, date = today()) {
-  if (m.active === false) return false;
   if (m.startDate && m.startDate > date) return false;
   if (m.endDate && m.endDate < date) return false;
+  // Si se dejó de dar (suspendido o por revisar), se conserva como activo en los días anteriores a ese cambio
+  if (m.active === false || (m.status && m.status !== 'uso')) return !!(m.statusSince && date < m.statusSince);
   return true;
 }
+export const medsToReview = () => state.medications.filter((m) => medState(m) === 'revisar').sort((a, b) => a.name.localeCompare(b.name));
 export const activeMeds = (date) => state.medications.filter((m) => isMedActive(m, date)).sort((a, b) => a.name.localeCompare(b.name));
 export const doseId = (date, medId, time) => `${date}_${medId}_${time.replace(':', '')}`;
 export const doseLog = (date, medId, time) => state.doseLogs.find((l) => l.id === doseId(date, medId, time));
@@ -93,7 +104,7 @@ export const planOf = (type) => (state.therapyPlans || []).find((p) => normType(
 /** Sesiones de ese día que responden al plan (una visita de cualquiera de sus opciones, o "no le tocaba"). */
 export function planAnswers(p, date) {
   const ids = new Set(state.therapies.filter((t) => normType(t.type) === normType(p.type)).map((t) => t.id));
-  return state.sessions.filter((s) => s.date === date && (s.planId === p.id || ids.has(s.therapyId)));
+  return state.sessions.filter((s) => s.date === date && s.status !== 'programada' && (s.planId === p.id || ids.has(s.therapyId)));
 }
 /** Días (de hoy hacia atrás) en que le tocaba terapia y nadie registró nada. */
 export function pendingPlanDays(back = 7) {
@@ -141,6 +152,13 @@ export function upcoming(from = today(), days = 14) {
     for (const t of state.therapies) for (const s of therapyOn(t, d)) {
       fixed.add(normType(t.type));
       out.push({ type: 'ther', date: d, time: s.start, end: s.end, title: t.type || 'Terapia', sub: therapyWho(t), href: `#/terapia/${t.id}` });
+    }
+    // Visitas agendadas para ese día puntual
+    for (const s of state.sessions) {
+      if (s.date !== d || s.status !== 'programada') continue;
+      const t = byId('therapies', s.therapyId);
+      fixed.add(normType(t?.type));
+      out.push({ type: 'ther', date: d, time: s.start, end: s.end, title: t?.type || 'Terapia', sub: [t ? therapyWho(t) : '', 'Agendada'].filter(Boolean).join(' · '), href: t ? `#/terapia/${t.id}` : '#/terapias' });
     }
     // Planes sin horario fijo: "le toca kine" (si ese día no hay ya una visita con horario)
     for (const p of state.therapyPlans || []) {
@@ -195,8 +213,8 @@ export function calendarEvents(from, to) {
       type: 'ther', time: s.start, end: s.end, title: th?.type || 'Terapia',
       sub: [th ? therapyWho(th) : '', s.notes].filter(Boolean).join(' · '),
       href: th ? `#/terapia/${th.id}` : '#/terapias',
-      tag: s.status === 'realizada' ? (s.fee || th?.fee ? (s.paid ? ['Pagada', 'ok'] : ['Por pagar', 'warn']) : ['Realizada', 'ok']) : [SESSION_STATUS[s.status] || s.status, ''],
-      off: s.status !== 'realizada',
+      tag: s.status === 'realizada' ? (s.fee || th?.fee ? (s.paid ? ['Pagada', 'ok'] : ['Por pagar', 'warn']) : ['Realizada', 'ok']) : s.status === 'programada' ? (s.date < t ? ['¿Se hizo?', 'warn'] : ['Agendada', 'info']) : [SESSION_STATUS[s.status] || s.status, ''],
+      off: s.status !== 'realizada' && s.status !== 'programada',
     });
   }
   // Terapias programadas (horario fijo o "le toca") que aún no tienen registro
@@ -211,7 +229,7 @@ export function calendarEvents(from, to) {
       add(d, { type: 'ther', time: sl.start, end: sl.end, title: th.type || 'Terapia', sub: therapyWho(th), href: `#/terapia/${th.id}`, tag: d < t ? ['Sin registrar', 'warn'] : null });
     }
     for (const p of state.therapyPlans || []) {
-      if (!planOn(p, d) || fixed.has(normType(p.type)) || planAnswers(p, d).length) continue;
+      if (!planOn(p, d) || fixed.has(normType(p.type)) || doneTypes.has(normType(p.type))) continue;
       add(d, { type: 'ther', title: p.type, sub: planItems(p).map(therapyWho).filter(Boolean).join(' o ') || 'Le toca terapia', href: '#/terapias', plan: p, tag: d < t ? ['Sin registrar', 'warn'] : d === t ? ['Por registrar', 'warn'] : null });
     }
   }
@@ -275,6 +293,8 @@ export function alerts() {
     const n = diffDays(t, d);
     out.push({ level: 'warn', icon: 'box', title: n === 0 ? 'Hoy toca retirar remedios' : n === 1 ? 'Mañana toca retirar remedios' : `Retiro de remedios en ${n} días`, text: soon.map((m) => m.name).join(', '), href: '#/remedios' });
   }
+  const rev = medsToReview();
+  if (rev.length) out.push({ level: 'warn', icon: 'pill', title: rev.length === 1 ? `Revisar si sigue: ${rev[0].name}` : `${rev.length} remedios por revisar`, text: 'Terminó el tiempo indicado: pregunta al profesional si se siguen dando.', href: rev.length === 1 ? `#/remedio/${rev[0].id}` : '#/remedios' });
   const pend = state.exams.filter((e) => e.status === 'pendiente');
   if (pend.length) {
     const urgent = pend.filter((e) => e.dueBy && diffDays(t, e.dueBy) <= 14);

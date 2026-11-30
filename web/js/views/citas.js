@@ -6,6 +6,32 @@ import { APPT_STATUS, EXAM_STATUS, gcalLink, mapsLink, upcoming } from '../domai
 import { timeline } from './home.js';
 import { attachmentsBlock, saveFiles, deleteAttachmentsOf } from '../attachments.js';
 import { calendarBody } from './calendar.js';
+import { editReminder, remRow } from './reminders.js';
+import { medsToReview } from '../domain.js';
+import { addDays } from '../dates.js';
+
+// Recordatorios ligados a un examen o control (ej. retirar resultados), con su aviso al celular
+function linkedReminders(col, id, presets) {
+  const list = state.reminders.filter((r) => r.linkCol === col && r.linkId === id).sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || (a.date || '').localeCompare(b.date || ''));
+  return section('Recordatorios', html`${list.length ? html`<div class="card list">${list.map(remRow)}</div>` : html`<p class="muted small pad">Ej. retirar los resultados, revisarlos en línea o pedir hora. Avisa al celular el día que elijas.</p>`}
+    ${canEdit() ? html`<div class="row-wrap">${presets.map((x, i) => html`<button class="chip-btn" data-action="link-rem" data-col="${col}" data-id="${id}" data-i="${i}">${ic('bell')} ${x.btn}</button>`)}</div>` : ''}`);
+}
+const examPresets = (e) => {
+  const base = addDays(e.scheduledDate && e.scheduledDate > today() ? e.scheduledDate : today(), 7);
+  return [
+    { btn: 'Retirar resultados', type: 'resultados', title: `Retirar resultados: ${e.name}`, date: base, notes: e.place ? `Lugar: ${e.place}` : '' },
+    { btn: 'Revisar resultados en línea', type: 'resultados', title: `Revisar resultados en línea: ${e.name}`, date: base },
+    { btn: 'Otro', type: 'otro', title: '', date: base },
+  ].map((x) => ({ ...x, professionalId: e.orderedById || '', advance: '0' }));
+};
+const apptPresets = (a) => {
+  const base = addDays(a.date > today() ? a.date : today(), 7);
+  return [
+    { btn: 'Pedir hora próximo control', type: 'tramite', title: `Pedir hora: ${a.specialty || 'control'}`, date: base },
+    { btn: 'Resultados / informe', type: 'resultados', title: `Retirar informe: ${a.specialty || 'control'}`, date: base },
+    { btn: 'Otro', type: 'otro', title: '', date: base },
+  ].map((x) => ({ ...x, professionalId: a.professionalId || '', advance: '1' }));
+};
 
 const SPECIALTIES = ['Neurología', 'Fisiatría', 'Medicina general', 'Medicina interna', 'Cardiología', 'Geriatría', 'Nutrición', 'Psiquiatría', 'Psicología', 'Urología', 'Oftalmología', 'Odontología', 'Traumatología', 'Endocrinología', 'Enfermería', 'Dental'];
 
@@ -92,6 +118,8 @@ export function renderAppt({ id }) {
         <a class="chip-btn" target="_blank" rel="noopener" href="${gcalLink({ title: `Control ${a.specialty || ''}`, date: a.date, time: a.time, details: [proName(a.professionalId), a.reason].filter(Boolean).join('\n'), location: a.place || '' })}">${ic('calPlus')} A mi Calendar</a>
         ${canEdit() ? html`<button class="chip-btn" data-action="appt-next" data-id="${a.id}">${ic('plus')} Agendar próximo</button>` : ''}
       </div>
+      ${a.status === 'programado' && medsToReview().length ? html`<div class="card callout warn">${ic('pill')}<p><b>Para preguntar en este control:</b> si se siguen dando ${medsToReview().map((m) => m.name).join(', ')} (terminó el tiempo indicado).</p></div>` : ''}
+      ${linkedReminders('appointments', a.id, apptPresets(a))}
       ${section('Adjuntos', attachmentsBlock('appointment', a.id))}
     `,
   };
@@ -183,6 +211,7 @@ export function renderExam({ id }) {
         ${e.place ? html`<a class="chip-btn" target="_blank" rel="noopener" href="${mapsLink(e.place)}">${ic('pin')} Cómo llegar</a>` : ''}
         ${e.scheduledDate ? html`<a class="chip-btn" target="_blank" rel="noopener" href="${gcalLink({ title: `Examen: ${e.name}`, date: e.scheduledDate, time: e.scheduledTime, details: e.preparation || '', location: e.place || '' })}">${ic('calPlus')} A mi Calendar</a>` : ''}
       </div>
+      ${linkedReminders('exams', e.id, examPresets(e))}
       ${section('Orden y resultados', attachmentsBlock('exam', e.id))}
     `,
   };
@@ -220,6 +249,12 @@ registerActions({
   'appt-next'(el) {
     const a = byId('appointments', el.dataset.id);
     editAppointment(null, { specialty: a.specialty, professionalId: a.professionalId, place: a.place, modality: a.modality, status: 'programado' });
+  },
+  'link-rem'(el) {
+    const { col, id, i } = el.dataset;
+    const doc = byId(col, id);
+    const { btn, ...preset } = (col === 'exams' ? examPresets(doc) : apptPresets(doc))[Number(i)];
+    editReminder(null, { ...preset, linkCol: col, linkId: id });
   },
   'exam-new': () => editExam(),
   'exam-edit': (el) => editExam(byId('exams', el.dataset.id)),

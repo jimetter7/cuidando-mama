@@ -7,7 +7,7 @@ import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
 import { computeReminders } from './lib/reminders.mjs';
-import { calendarClient, apptEvent, examEvent, therapyEvents, pickupEvents, reminderEvents, upsert, remove } from './lib/calendar.mjs';
+import { calendarClient, apptEvent, examEvent, therapyDayEvents, pickupEvents, doseEvents, reminderEvents, upsert, remove, CAL_DEFAULTS } from './lib/calendar.mjs';
 import { localDate, addDays } from './lib/time.mjs';
 
 const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
@@ -25,6 +25,9 @@ const log = (...a) => console.log(...a);
 const all = async (col) => (await db.collection(col).get()).docs.map((d) => ({ id: d.id, ...d.data() }));
 const where = async (col, f, op, v) => (await db.collection(col).where(f, op, v).get()).docs.map((d) => ({ id: d.id, ...d.data() }));
 
+// Ventana de días que se mantienen al día en el calendario (lo anterior queda como estaba)
+const CAL_PAST = 30, CAL_FUTURE = 60;
+
 async function main() {
   const serverRef = db.doc('config/server');
   const [appCfg, serverCfg] = await Promise.all([db.doc('config/app').get(), serverRef.get()]);
@@ -36,7 +39,7 @@ async function main() {
     where('appointments', 'date', '>=', addDays(today, -1)),
     where('exams', 'status', 'in', ['pendiente', 'agendado']),
     where('doseLogs', 'date', '>=', addDays(today, -1)),
-    where('sessions', 'date', '>=', addDays(today, -1)),
+    where('sessions', 'date', '>=', addDays(today, -CAL_PAST)),
   ]);
   log(`📅 ${today} · ${medications.length} remedios · ${therapies.length} terapias · ${apptsSoon.length} controles próximos · ${reminders.length} recordatorios · ${tokens.length} dispositivos`);
 
@@ -108,8 +111,12 @@ async function main() {
     }
     upd.acl = [...have];
 
+    // Qué se manda al calendario (Ajustes → Google Calendar). Si cambió, se revisa todo de nuevo.
+    const cats = { ...CAL_DEFAULTS, ...(appCfg.data()?.calendar || {}) };
+    const catsKey = JSON.stringify(Object.keys(CAL_DEFAULTS).map((k) => [k, cats[k] === true]));
+    if (S.calCats !== catsKey) { wm = {}; log('🗓️  Cambió qué se sincroniza: revisión completa'); }
     const ctx = {
-      tz: TZ, today,
+      tz: TZ, today, cats, since: (key) => map[key]?.since,
       pro: (id) => professionals.find((p) => p.id === id),
       memberName: (e) => members.find((m) => m.id === e)?.name || e,
       link: (hash) => (APP_URL ? `Abrir en la app: ${APP_URL}${hash}` : ''),
@@ -136,13 +143,28 @@ async function main() {
       await db.doc(`deletions/${d.id}`).delete();
     }
     // Terapias, retiros y recordatorios: se recalculan completos (son pocos)
-    const desired = { ...pickupEvents(medications, ctx), ...reminderEvents(reminders, ctx) };
-    for (const t of therapies) Object.assign(desired, therapyEvents(t, ctx));
-    for (const [key, ev] of Object.entries(desired)) changes += await upsert(cal, calendarId, key, ev, map, log);
-    for (const key of Object.keys(map)) if ((key.startsWith('ther_') || key.startsWith('pick_') || key.startsWith('rem_')) && !desired[key]) { await remove(cal, calendarId, key, map, log); changes++; }
+    const from = addDays(today, -CAL_PAST), to = addDays(today, CAL_FUTURE);
+    const desired = {
+      ...pickupEvents(medications, ctx, from), ...reminderEvents(reminders, ctx), ...doseEvents(medications, ctx),
+      ...therapyDayEvents({ therapies, sessions, therapyPlans }, ctx, from, to),
+    };
+    for (const [key, ev] of Object.entries(desired)) {
+      changes += await upsert(cal, calendarId, key, ev, map, log);
+      if (key.startsWith('dose_')) map[key].since ||= today;
+    }
+    // Se quita lo que ya no corresponde. Lo de días anteriores a la ventana queda como historial,
+    // salvo que esa categoría se haya desactivado.
+    const PREFIX = { ther: 'ther', pick: 'pick', rem: 'rem', dose: 'dose' };
+    for (const key of Object.keys(map)) {
+      const [prefix, date] = key.split('_');
+      if (!PREFIX[prefix] || desired[key]) continue;
+      const old = /^\d{4}-\d{2}-\d{2}$/.test(date) && date < from;
+      if (old && cats[prefix] === true) continue;
+      await remove(cal, calendarId, key, map, log); changes++;
+    }
 
     await mapRef.set({ entries: map });
-    upd.wm = wm; upd.lastCalendarSync = Timestamp.now(); upd.calendarError = FieldValue.delete();
+    upd.wm = wm; upd.calCats = catsKey; upd.lastCalendarSync = Timestamp.now(); upd.calendarError = FieldValue.delete();
     log(changes ? `🗓️  ${changes} cambios en el calendario` : '🗓️  Calendario al día');
   } catch (e) {
     console.error('Error en Google Calendar:', e.message);

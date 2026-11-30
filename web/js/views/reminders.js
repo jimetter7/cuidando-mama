@@ -38,7 +38,7 @@ export function editReminder(r, preset = {}, { onCreated } = {}) {
         data.startDate = ''; data.days = null; data.folio = '';
       }
       data.anchorDay = Number(data.date.slice(8));
-      if (!r) data.done = false;
+      if (!r) { data.done = false; if (preset.linkId) { data.linkCol = preset.linkCol; data.linkId = preset.linkId; } }
       else if (r.done && data.date !== remDate(r) && data.date >= today()) data.done = false; // nueva fecha: vuelve a estar pendiente
       let id = r?.id;
       if (id) await db.update('reminders', id, data); else id = await db.add('reminders', data);
@@ -60,6 +60,13 @@ function when(r) {
   return (r.type === 'licencia' ? 'Termina ' : '') + fmt(d) + (r.time ? ' · ' + r.time : '');
 }
 
+export function remRow(r) { return row(r); }
+const linkOf = (r) => {
+  if (!r.linkId) return null;
+  if (r.linkCol === 'exams') { const e = byId('exams', r.linkId); return e && { href: `#/examen/${e.id}`, label: `Examen: ${e.name}` }; }
+  if (r.linkCol === 'appointments') { const a = byId('appointments', r.linkId); return a && { href: `#/control/${a.id}`, label: `Control: ${a.specialty || 'médico'} (${fmt(a.date)})` }; }
+  return null;
+};
 function row(r) {
   const s = remStatus(r);
   const t = remType(r);
@@ -124,6 +131,7 @@ export function renderDetail({ id }) {
       ${canEdit() && r.done ? html`<button class="btn soft block" data-action="rem-reopen" data-id="${r.id}">${ic('undo')} Volver a dejar pendiente</button>` : ''}
       <div class="card kv">
         <div><span>Tipo</span><b>${t.label}</b></div>
+        ${linkOf(r) ? html`<div><span>Relacionado</span><b><a href="${linkOf(r).href}">${linkOf(r).label}</a></b></div>` : ''}
         ${lic && r.startDate ? html`<div><span>Inicio</span><b>${fmt(r.startDate, { long: true })}</b></div>` : ''}
         ${lic && r.days ? html`<div><span>Duración</span><b>${r.days} día${r.days > 1 ? 's' : ''}</b></div>` : ''}
         ${lic && r.folio ? html`<div><span>Folio</span><b>${r.folio}</b></div>` : ''}

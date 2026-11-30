@@ -4,7 +4,7 @@ import { state, db, canEdit, onChange, firstName } from '../store.js';
 import { today, addDays, weekday, dayLabel, monthLabel, nowTime, DAYS_SHORT } from '../dates.js';
 import { calendarEvents, dayEvents, doseSlots, TYPES } from '../domain.js';
 import { dosesCard } from './home.js';
-import { askCard, newSession } from './therapies.js';
+import { askCard, newSession, editTherapy } from './therapies.js';
 import { LOG_TYPES, valueText, quickLog } from './log.js';
 import { editAppointment } from './citas.js';
 import { editReminder } from './reminders.js';
@@ -93,7 +93,7 @@ function daySummary(date) {
   const edit = canEdit();
   const adds = edit ? html`<div class="row-wrap day-adds">
     <button class="chip-btn" data-action="cal-add" data-what="appt" data-date="${date}">${ic('steth')} Control</button>
-    ${date <= t && state.therapies.length ? html`<button class="chip-btn" data-action="cal-add" data-what="session" data-date="${date}">${ic('therapy')} Visita terapia</button>` : ''}
+    <button class="chip-btn" data-action="cal-add" data-what="session" data-date="${date}">${ic('therapy')} Terapia</button>
     <button class="chip-btn" data-action="cal-add" data-what="presion" data-date="${date}">${ic('activity')} Presión</button>
     <button class="chip-btn" data-action="cal-add" data-what="nota" data-date="${date}">${ic('book')} Nota</button>
     <button class="chip-btn" data-action="cal-add" data-what="rem" data-date="${date}">${ic('bell')} Recordatorio</button>
@@ -142,6 +142,8 @@ registerActions({
     if (what === 'rem') return editReminder(null, { date });
     if (what === 'session') {
       const active = state.therapies.filter((x) => x.active !== false);
+      // Sin terapias todavía: primero se crea la opción (ej. "Kinesiología · María Ignacia")
+      if (!active.length) return editTherapy(null, {});
       return newSession(active.length === 1 ? active[0].id : null, null, { date });
     }
     quickLog(what, null, { date, time });

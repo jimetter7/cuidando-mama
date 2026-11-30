@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { computeReminders } from './lib/reminders.mjs';
 import { zoned, localDate, localTime } from './lib/time.mjs';
-import { apptEvent, therapyEvents, pickupEvents, reminderEvents, eventId } from './lib/calendar.mjs';
+import { apptEvent, therapyDayEvents, pickupEvents, doseEvents, reminderEvents, eventId } from './lib/calendar.mjs';
 
 const TZ = 'America/Santiago';
 // zonas horarias
@@ -52,10 +52,39 @@ const ctx = { tz: TZ, today: '2026-11-27', pro: (id) => base.professionals.find(
 const ae = apptEvent(base.appointments[0], ctx);
 assert.equal(ae.start.dateTime, '2026-11-28T10:30:00');
 assert.equal(ae.end.dateTime, '2026-11-28T11:30:00');
-const te = Object.values(therapyEvents({ ...base.therapies[0], startDate: '2026-11-24', endDate: '2026-12-31' }, ctx))[0];
-assert.equal(te.start.dateTime, '2026-11-27T10:00:00'); // primer viernes desde el martes 24
-assert.ok(te.recurrence[0].startsWith('RRULE:FREQ=WEEKLY;BYDAY=FR;UNTIL=20270101T03'));
-assert.equal(Object.keys(pickupEvents(base.medications, ctx))[0], 'pick_2026-11-29');
+// Terapias día por día, con su estado
+const thPlans = [{ id: 'pl1', type: 'Fonoaudiología', days: [1, 2, 3, 4, 5], startDate: '2026-11-20' }];
+const thTher = [...base.therapies, { id: 't5', type: 'Fonoaudiología', label: 'Daniela' }];
+const tev = (sessions, c = ctx) => therapyDayEvents({ therapies: thTher, sessions, therapyPlans: thPlans }, c, '2026-11-20', '2026-12-04');
+let tv = tev([]);
+assert.equal(tv['ther_2026-11-27_t_t1_1000'].start.dateTime, '2026-11-27T10:00:00');      // viernes de hoy: agendada
+assert.ok(tv['ther_2026-11-20_t_t1_1000'].summary.startsWith('❔'));                        // viernes pasado sin registrar
+assert.equal(tv['ther_2026-12-01_p_pl1'].summary, '🧑‍⚕️ Le toca fonoaudiología');            // plan: día completo
+assert.ok(!tv['ther_2026-11-28_p_pl1']);                                                     // sábado no
+tv = tev([{ id: 's1', therapyId: 't1', date: '2026-11-20', status: 'realizada', start: '10:05', end: '11:00' },
+  { id: 's2', therapyId: 't5', date: '2026-11-24', status: 'cancelada' },
+  { id: 's3', planId: 'pl1', therapyId: '', date: '2026-11-25', status: 'sinterapia' },
+  { id: 's4', therapyId: 't5', date: '2026-12-02', status: 'programada', start: '15:00' }]);
+assert.ok(tv['ther_2026-11-20_s_s1'].summary.startsWith('✓') && !tv['ther_2026-11-20_t_t1_1000']);
+assert.ok(tv['ther_2026-11-24_s_s2'].summary.startsWith('✗ Cancelada') && !tv['ther_2026-11-24_p_pl1']);
+assert.ok(!tv['ther_2026-11-25_s_s3'] && !tv['ther_2026-11-25_p_pl1']);                     // "no le tocaba": nada
+assert.equal(tv['ther_2026-12-02_s_s4'].start.dateTime, '2026-12-02T15:00:00');
+assert.deepEqual(tev([], { ...ctx, cats: { ther: false } }), {});                            // desactivado
+// Controles cancelados quedan marcados; categorías apagadas no se mandan
+assert.ok(apptEvent({ ...base.appointments[0], status: 'cancelado' }, ctx).summary.startsWith('✗ Cancelado'));
+assert.equal(apptEvent(base.appointments[0], { ...ctx, cats: { appt: false } }), null);
+// Retiros: próximos y hechos (con ✓); nota importante en la descripción
+const pmeds = [{ ...base.medications[0], importantNote: 'Pedir receta nueva', pickups: [{ date: '2026-11-10' }] }];
+const pe = pickupEvents(pmeds, ctx, '2026-11-01');
+assert.ok(pe['pick_2026-11-29'].description.includes('⚠️ Pedir receta nueva'));
+assert.ok(pe['pick_2026-11-10'].summary.startsWith('✓'));
+// Horarios de remedios: apagado por defecto; encendido = una serie diaria por hora
+assert.deepEqual(doseEvents(base.medications, ctx), {});
+const de = doseEvents(base.medications, { ...ctx, cats: { dose: true }, since: () => '2026-11-01' });
+assert.deepEqual(Object.keys(de).sort(), ['dose_0800', 'dose_2000']);
+assert.ok(de.dose_0800.summary.includes('Losartán') && !de.dose_0800.summary.includes('Aspirina'));
+assert.equal(de.dose_0800.start.dateTime, '2026-11-01T08:00:00');
+assert.equal(de.dose_0800.recurrence[0], 'RRULE:FREQ=DAILY');
 assert.match(eventId('appt_x'), /^[0-9a-v]{5,1024}$/);
 
 // Recordatorios varios
@@ -88,4 +117,18 @@ assert.ok(!pk(at('2026-11-28', '19:05')).includes('plan:pl1:2026-11-28'));      
 assert.ok(!pk(at('2026-11-26', '19:05'), { ...plans, sessions: [{ therapyId: 't9', date: '2026-11-26' }] }).includes('plan:pl1:2026-11-26'));
 assert.ok(!pk(at('2026-11-26', '19:05'), { ...plans, sessions: [{ planId: 'pl1', date: '2026-11-26', status: 'sinterapia' }] }).includes('plan:pl1:2026-11-26'));
 assert.ok(computeReminders(plans, at('2026-11-26', '19:05'), TZ).find((r) => r.key === 'plan:pl1:2026-11-26').body.includes('Kine del consultorio'));
+// Visita agendada para un día puntual: aviso 1 h antes y luego "¿cómo estuvo?"; no cuenta como respuesta del plan
+const prog = { ...plans, sessions: [{ id: 'sp', therapyId: 't9', date: '2026-11-26', status: 'programada', start: '16:00', end: '17:00' }] };
+assert.ok(pk(at('2026-11-26', '15:05'), prog).includes('sess:sp:2026-11-26:16:00'));
+assert.ok(pk(at('2026-11-26', '17:35'), prog).includes('sessvisit:sp:2026-11-26'));
+assert.ok(pk(at('2026-11-26', '19:05'), prog).includes('plan:pl1:2026-11-26'));
+// Nota importante del remedio: aviso una semana antes del retiro
+const noted = { ...base, medications: [{ ...base.medications[0], importantNote: 'Pedir receta renovada' }] };
+const n7 = computeReminders(noted, at('2026-11-22', '10:05'), TZ).find((x) => x.key === 'pick:2026-11-29:note7');
+assert.ok(n7 && n7.body.includes('Pedir receta renovada'));
+// Remedio que terminó: avisa revisar con el profesional (el día siguiente y una semana después)
+const ended = { ...base, medications: [{ id: 'm7', name: 'Amoxicilina', endDate: '2026-11-25', prescriberId: 'p2' }] };
+const rv = computeReminders(ended, at('2026-11-26', '10:05'), TZ).find((x) => x.key === 'medreview:m7:2026-11-26:0');
+assert.ok(rv && rv.body.includes('Dra. Muñoz'));
+assert.ok(!computeReminders({ ...ended, medications: [{ ...ended.medications[0], reviewAtEnd: false }] }, at('2026-11-26', '10:05'), TZ).some((x) => x.key.startsWith('medreview')));
 console.log('✅ Todas las pruebas pasaron');

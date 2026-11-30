@@ -35,12 +35,18 @@ function timed(date, time, endTime, minutes, tz) {
 }
 const lines = (...xs) => xs.filter(Boolean).join('\n');
 
+// Qué se manda a Google Calendar (se elige en la app: Ajustes → Google Calendar)
+export const CAL_DEFAULTS = { appt: true, exam: true, ther: true, pick: true, rem: true, dose: false };
+const on = (ctx, k) => ({ ...CAL_DEFAULTS, ...(ctx.cats || {}) })[k] === true;
+const norm = (s) => (s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
 export function apptEvent(a, ctx) {
-  if (!a.date || a.status === 'cancelado') return null;
+  if (!on(ctx, 'appt') || !a.date) return null;
   const pro = ctx.pro(a.professionalId);
   const where = a.modality === 'tele' ? 'Teleconsulta' : a.modality === 'domicilio' ? 'A domicilio' : a.place || '';
+  const mark = a.status === 'realizado' ? '✓ ' : a.status === 'cancelado' ? '✗ Cancelado: ' : '';
   return {
-    summary: `${a.status === 'realizado' ? '✓ ' : ''}🩺 ${a.specialty || 'Control médico'}${pro ? ' – ' + pro.name : ''}`,
+    summary: `${mark}🩺 ${a.specialty || 'Control médico'}${pro ? ' – ' + pro.name : ''}`,
     location: where,
     description: lines(pro?.phone && `Tel: ${pro.phone}`, a.reason && `Motivo: ${a.reason}`, a.companion && `Acompaña: ${ctx.memberName(a.companion)}`, a.outcome && `Indicaciones: ${a.outcome}`, ctx.link(`#/control/${a.id}`)),
     colorId: COLORS.appt, ...timed(a.date, a.time, null, 60, ctx.tz),
@@ -48,7 +54,7 @@ export function apptEvent(a, ctx) {
 }
 
 export function examEvent(e, ctx) {
-  if (!e.scheduledDate || e.status === 'pendiente') return null;
+  if (!on(ctx, 'exam') || !e.scheduledDate || e.status === 'pendiente') return null;
   return {
     summary: `${e.status === 'agendado' ? '' : '✓ '}🧪 ${e.name}`,
     location: e.place || '',
@@ -57,39 +63,110 @@ export function examEvent(e, ctx) {
   };
 }
 
-/** Una serie semanal por cada horario distinto de la terapia. Devuelve { key: event } */
-export function therapyEvents(t, ctx) {
+/**
+ * Terapias día por día (entre from y to), cada una con su estado:
+ *  ✓ realizada · ✗ cancelada / no vino · ❔ sin registrar · agendada / "le toca".
+ * Claves: ther_AAAA-MM-DD_s_<visita> | ther_AAAA-MM-DD_t_<terapia>_<hora> | ther_AAAA-MM-DD_p_<plan>
+ */
+export function therapyDayEvents({ therapies, sessions = [], therapyPlans = [] }, ctx, from, to) {
   const out = {};
-  if (t.active === false) return out;
-  const groups = {};
-  for (const s of t.slots || []) if (s.start) (groups[`${s.start}_${s.end || ''}`] ||= { start: s.start, end: s.end, days: [] }).days.push(Number(s.day));
-  const pro = ctx.pro(t.professionalId);
-  for (const [gk, g] of Object.entries(groups)) {
-    let first = t.startDate || ctx.today;
-    for (let i = 0; i < 7 && !g.days.includes(weekday(first)); i++) first = addDays(first, 1);
-    let rule = `RRULE:FREQ=WEEKLY;BYDAY=${[...new Set(g.days)].map((d) => BYDAY[d]).join(',')}`;
-    if (t.endDate) rule += `;UNTIL=${new Date(zoned(addDays(t.endDate, 1), '00:00', ctx.tz)).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '')}`;
-    out[`ther_${t.id}_${gk}`] = {
-      summary: `🧑‍⚕️ ${t.type || 'Terapia'}${pro ? ' – ' + pro.name : ''}`,
-      location: t.modality === 'centro' ? t.place || '' : 'En casa',
-      description: lines(pro?.phone && `Tel: ${pro.phone}`, t.goals && `Objetivos: ${t.goals}`, ctx.link(`#/terapia/${t.id}`)),
-      colorId: COLORS.ther, ...timed(first, g.start, g.end, 60, ctx.tz), recurrence: [rule],
+  if (!on(ctx, 'ther')) return out;
+  const byId = Object.fromEntries(therapies.map((t) => [t.id, t]));
+  const who = (t) => (t ? t.label || ctx.pro(t.professionalId)?.name || '' : '');
+  const place = (t) => (t?.modality === 'centro' ? t.place || '' : 'En casa');
+  const desc = (t, extra) => { const pro = t && ctx.pro(t.professionalId); return lines(extra, pro?.phone && `Tel: ${pro.phone}`, t?.goals && `Objetivos: ${t.goals}`, ctx.link(t ? `#/terapia/${t.id}` : '#/terapias')); };
+  const typeOf = (s) => norm(byId[s.therapyId]?.type || therapyPlans.find((p) => p.id === s.planId)?.type);
+  const sessByDate = {};
+  for (const s of sessions) if (s.date >= from && s.date <= to) (sessByDate[s.date] ||= []).push(s);
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    const ss = sessByDate[d] || [];
+    const past = d < ctx.today;
+    const doneTypes = new Set(ss.map(typeOf));
+    for (const s of ss) {
+      if (s.status === 'sinterapia') continue; // "no le tocaba": no va al calendario
+      const t = byId[s.therapyId];
+      const name = `${t?.type || 'Terapia'}${who(t) ? ' – ' + who(t) : ''}`;
+      const mark = { realizada: '✓ ', cancelada: '✗ Cancelada: ', ausente: '✗ No vino: ' }[s.status] ?? (past ? '❔ ' : '');
+      out[`ther_${d}_s_${s.id}`] = {
+        summary: `${mark}🧑‍⚕️ ${name}${s.status === 'programada' && past ? ' (¿se hizo?)' : ''}`,
+        location: place(t), description: desc(t, s.notes && `Qué trabajaron: ${s.notes}`),
+        colorId: COLORS.ther, ...timed(d, s.start, s.end, 60, ctx.tz),
+      };
+    }
+    const fixed = new Set();
+    for (const t of therapies) {
+      if (t.active === false || (t.startDate && t.startDate > d) || (t.endDate && t.endDate < d)) continue;
+      for (const sl of (t.slots || []).filter((x) => Number(x.day) === weekday(d) && x.start)) {
+        fixed.add(norm(t.type));
+        if (doneTypes.has(norm(t.type))) continue;
+        out[`ther_${d}_t_${t.id}_${sl.start.replace(':', '')}`] = {
+          summary: `${past ? '❔ ' : ''}🧑‍⚕️ ${t.type || 'Terapia'}${who(t) ? ' – ' + who(t) : ''}${past ? ' (sin registrar)' : ''}`,
+          location: place(t), description: desc(t), colorId: COLORS.ther, ...timed(d, sl.start, sl.end, 60, ctx.tz),
+        };
+      }
+    }
+    for (const p of therapyPlans) {
+      if (p.active === false || !(p.days || []).map(Number).includes(weekday(d)) || (p.startDate && p.startDate > d)) continue;
+      if (fixed.has(norm(p.type)) || doneTypes.has(norm(p.type))) continue;
+      const opts = therapies.filter((t) => t.active !== false && norm(t.type) === norm(p.type)).map(who).filter(Boolean);
+      out[`ther_${d}_p_${p.id}`] = {
+        summary: past ? `❔ 🧑‍⚕️ ${p.type} sin registrar` : `🧑‍⚕️ Le toca ${(p.type || 'terapia').toLowerCase()}`,
+        location: '', description: lines(opts.length && `Con: ${opts.join(' o ')}`, ctx.link('#/terapias')),
+        colorId: COLORS.ther, start: { date: d }, end: { date: addDays(d, 1) },
+      };
+    }
+  }
+  return out;
+}
+
+const medNote = (list) => [...new Set(list.map((m) => m.importantNote).filter(Boolean))].map((n) => `⚠️ ${n}`).join('\n');
+
+/** Un evento de día completo por cada fecha de retiro (agrupa los remedios). Los retiros hechos quedan con ✓. */
+export function pickupEvents(meds, ctx, from = ctx.today) {
+  const out = {};
+  if (!on(ctx, 'pick')) return out;
+  const by = {}, done = {};
+  for (const m of meds) {
+    if (m.active !== false && m.nextPickupDate) (by[m.nextPickupDate] ||= []).push(m);
+    for (const p of m.pickups || []) if (p.date >= from && p.date <= ctx.today) (done[p.date] ||= []).push(m);
+  }
+  for (const [date, list] of Object.entries(done)) {
+    out[`pick_${date}`] = {
+      summary: `✓ 📦 Retirados: ${list.map((m) => m.name).join(', ')}`, location: [...new Set(list.map((m) => m.pickupPlace).filter(Boolean))].join(' / '),
+      description: ctx.link('#/remedios'), colorId: COLORS.pick, start: { date }, end: { date: addDays(date, 1) },
+    };
+  }
+  for (const [date, list] of Object.entries(by)) {
+    const notes = [...new Set(list.map((m) => m.pickupNotes).filter(Boolean))].join('. ');
+    out[`pick_${date}`] = {
+      summary: `📦 Retirar remedios: ${list.map((m) => m.name).join(', ')}`,
+      location: [...new Set(list.map((m) => m.pickupPlace).filter(Boolean))].join(' / '),
+      description: lines(medNote(list), notes && `Llevar: ${notes}`, ctx.link('#/remedios')),
+      colorId: COLORS.pick, start: { date }, end: { date: addDays(date, 1) },
     };
   }
   return out;
 }
 
-/** Un evento de día completo por cada fecha de retiro (agrupa los remedios). */
-export function pickupEvents(meds, ctx) {
-  const by = {};
-  for (const m of meds) if (m.active !== false && m.nextPickupDate) (by[m.nextPickupDate] ||= []).push(m);
+/** Horarios de remedios (opcional): una serie diaria por cada hora. ctx.since(key) da el día en que empezó la serie. */
+export function doseEvents(meds, ctx) {
   const out = {};
-  for (const [date, list] of Object.entries(by)) {
-    out[`pick_${date}`] = {
-      summary: `📦 Retirar remedios: ${list.map((m) => m.name).join(', ')}`,
-      location: [...new Set(list.map((m) => m.pickupPlace).filter(Boolean))].join(' / '),
-      description: lines([...new Set(list.map((m) => m.pickupNotes).filter(Boolean))].join('. ') && `Llevar: ${[...new Set(list.map((m) => m.pickupNotes).filter(Boolean))].join('. ')}`, ctx.link('#/remedios')),
-      colorId: COLORS.pick, start: { date }, end: { date: addDays(date, 1) },
+  if (!on(ctx, 'dose')) return out;
+  const slots = {};
+  for (const m of meds) {
+    if (m.active === false || (m.endDate && m.endDate < ctx.today)) continue;
+    for (const t of m.times || []) (slots[t] ||= []).push(m);
+  }
+  for (const [time, list] of Object.entries(slots)) {
+    const key = `dose_${time.replace(':', '')}`;
+    const start = ctx.since?.(key) || ctx.today;
+    const ends = list.map((m) => m.endDate);
+    let rule = 'RRULE:FREQ=DAILY';
+    if (ends.every(Boolean)) rule += `;UNTIL=${new Date(zoned(addDays(ends.sort().at(-1), 1), '00:00', ctx.tz)).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '')}`;
+    out[key] = {
+      summary: `💊 ${time} ${list.map((m) => m.name).join(', ')}`, location: '',
+      description: lines(list.map((m) => `• ${[m.name, m.dose, m.amount].filter(Boolean).join(' ')}${m.withFood && m.withFood !== 'indiferente' ? ' (' + m.withFood + ')' : ''}`).join('\n'), ctx.link('#/hoy')),
+      colorId: COLORS.pick, ...timed(start, time, null, 15, ctx.tz), recurrence: [rule],
     };
   }
   return out;
@@ -98,6 +175,7 @@ export function pickupEvents(meds, ctx) {
 /** Recordatorios varios: un evento por recordatorio (la licencia ocupa todos sus días). */
 export function reminderEvents(list, ctx) {
   const out = {};
+  if (!on(ctx, 'rem')) return out;
   for (const r of list) {
     if (!r.date) continue;
     const name = r.title || REM_LABEL[r.type] || 'Recordatorio';
@@ -127,7 +205,7 @@ export async function upsert(cal, calendarId, key, event, map, log) {
     const r = await cal.call('POST', p, body, [409]);
     if (r?.status === 409) await cal.call('PUT', `${p}/${id}`, body); // ya existía (p. ej. borrado antes)
   }
-  map[key] = { h };
+  map[key] = { ...(map[key] || {}), h };
   log(`  ✎ ${key.split('_')[0]}`);
   return true;
 }

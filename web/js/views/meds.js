@@ -2,7 +2,7 @@ import { html, ic, registerActions, toast, empty, section, confirmSheet, go } fr
 import { state, db, canEdit, proName, byId } from '../store.js';
 import { today, addDays, fmt, rel, DAYS_LETTER, weekday } from '../dates.js';
 import { formSheet } from '../forms.js';
-import { isMedActive, pickupStatus, doseLog, gcalLink } from '../domain.js';
+import { isMedActive, pickupStatus, doseLog, gcalLink, medState, medsToReview, MED_STATE } from '../domain.js';
 import { attachmentsBlock, saveFiles, deleteAttachmentsOf } from '../attachments.js';
 
 const FORMS = ['comprimido', 'cápsula', 'gotas', 'jarabe', 'sobre', 'inyección', 'parche', 'inhalador', 'crema', 'otro'];
@@ -15,6 +15,7 @@ const fields = [
   { name: 'times', label: 'Horarios del día', type: 'times', hint: 'Si es "solo si necesita" (SOS), deja sin horarios.' },
   { name: 'withFood', label: 'Cómo tomarlo', type: 'chips', options: [{ value: 'indiferente', label: 'Indiferente' }, { value: 'con comida', label: 'Con comida' }, { value: 'en ayunas', label: 'En ayunas' }] },
   { name: 'instructions', label: 'Indicaciones', type: 'textarea', rows: 2, placeholder: 'Ej. Molido en compota. No con jugo de pomelo.' },
+  { name: 'importantNote', label: 'Nota importante (opcional)', placeholder: 'Ej. Pedir receta renovada antes del próximo retiro', hint: 'Aparece destacada con ⚠️ en la lista de Remedios, y llega un aviso una semana antes del retiro.' },
   { name: 'prescriberId', label: 'Quién lo recetó', type: 'pro' },
   { type: 'heading', label: 'Retiro en consultorio / farmacia' },
   { name: 'pickupPlace', label: 'Dónde se retira', type: 'datalist', options: ['CESFAM', 'Consultorio', 'Farmacia del hospital', 'Farmacia', 'Se compra'], placeholder: 'Ej. CESFAM Los Castaños' },
@@ -24,16 +25,21 @@ const fields = [
   { type: 'heading', label: 'Tratamiento' },
   { name: 'startDate', label: 'Desde', type: 'date', half: true },
   { name: 'endDate', label: 'Hasta (si es temporal)', type: 'date', half: true },
-  { name: 'active', label: 'Activo', type: 'toggle', text: 'Lo está tomando actualmente', default: true },
+  { name: 'status', label: 'Estado', type: 'chips', required: true, default: 'uso', options: [{ value: 'uso', label: 'Se lo está dando' }, { value: 'revisar', label: 'Terminó: revisar si sigue' }, { value: 'suspendido', label: 'Suspendido' }],
+    hint: '"Terminó: revisar si sigue" es para cuando se cumplió el tiempo indicado y hay que preguntarle al profesional si se lo siguen dando.' },
+  { name: 'reviewAtEnd', label: 'Al terminar', type: 'toggle', text: 'Recordarme revisar con el profesional si se sigue dando', default: true, showIf: (v) => v.endDate && v.status === 'uso' },
   { name: 'notes', label: 'Notas', type: 'textarea', rows: 2 },
   { name: 'files', label: 'Foto de la receta o la caja', type: 'files' },
 ];
 
-export function editMed(m) {
+const stateOf = (m) => m.status || (m.active === false ? 'suspendido' : 'uso');
+export function editMed(m, preset = {}) {
   formSheet({
-    title: m ? 'Editar medicamento' : 'Nuevo medicamento', fields, values: m || {},
+    title: m ? 'Editar medicamento' : 'Nuevo medicamento', fields, values: m ? { ...m, status: stateOf(m), ...preset } : preset,
     async onSave(v) {
       const { files, ...data } = v;
+      data.active = data.status === 'uso';
+      if (!m || stateOf(m) !== data.status) data.statusSince = today();
       let id = m?.id;
       if (id) await db.update('medications', id, data); else id = await db.add('medications', data);
       if (files.length) await saveFiles(files, 'medication', id);
@@ -65,7 +71,21 @@ function pickupBadge(m) {
   return html`<span class="tag ${p.level}">${ic('box')} ${txt}</span>`;
 }
 
+const noteLine = (m) => (m.importantNote ? html`<p class="med-note">${ic('alert')} <span>${m.importantNote}</span></p>` : '');
+function reviewCard(m) {
+  const who = proName(m.prescriberId);
+  return html`<div class="card med-card review">
+    <a class="row-between" href="#/remedio/${m.id}">
+      <div><h3>${m.name} <span class="muted">${m.dose || ''}</span></h3>
+        <p class="muted small">${m.endDate ? `Terminó el ${fmt(m.endDate)}` : 'Marcado para revisar'} · Preguntar ${who ? 'a ' + who : 'al profesional'} si sigue</p></div>
+      ${ic('chev', 'chev')}
+    </a>
+    ${noteLine(m)}
+    ${canEdit() ? html`<div class="row-wrap"><button class="btn sm soft" data-action="med-continue" data-id="${m.id}">${ic('check')} Sigue dándose</button><button class="btn sm ghost" data-action="med-stop" data-id="${m.id}">Se suspendió</button></div>` : ''}
+  </div>`;
+}
 function medCard(m) {
+  const st = medState(m);
   return html`<a class="card med-card ${isMedActive(m) ? '' : 'inactive'}" href="#/remedio/${m.id}">
     <div class="row-between">
       <div><h3>${m.name} <span class="muted">${m.dose || ''}</span></h3>
@@ -74,8 +94,9 @@ function medCard(m) {
     </div>
     <div class="row-wrap">
       ${(m.times || []).length ? m.times.map((t) => html`<span class="tag time">${ic('clock')} ${t}</span>`) : html`<span class="tag">SOS / según necesidad</span>`}
-      ${pickupBadge(m)}
+      ${isMedActive(m) ? pickupBadge(m) : html`<span class="tag">${MED_STATE[st]}</span>`}
     </div>
+    ${noteLine(m)}
     ${isMedActive(m) ? adherence(m) : ''}
   </a>`;
 }
@@ -83,7 +104,8 @@ function medCard(m) {
 export function render() {
   const all = [...state.medications].sort((a, b) => a.name.localeCompare(b.name));
   const active = all.filter((m) => isMedActive(m));
-  const inactive = all.filter((m) => !isMedActive(m));
+  const review = medsToReview();
+  const inactive = all.filter((m) => !isMedActive(m) && !review.includes(m));
   const picks = active.filter((m) => m.nextPickupDate).sort((a, b) => a.nextPickupDate.localeCompare(b.nextPickupDate));
   return {
     title: 'Remedios', root: true,
@@ -93,9 +115,10 @@ export function render() {
       ${picks.length ? section('Próximos retiros', html`<div class="card list">${picks.map((m) => html`
         <div class="li">
           <span class="li-ic c-med">${ic('box')}</span>
-          <span class="li-main"><b>${m.name}</b><small>${fmt(m.nextPickupDate)} · ${m.pickupPlace || 'Sin lugar'}</small><span class="mt-xs">${pickupBadge(m)}</span></span>
+          <span class="li-main"><b>${m.name}</b><small>${fmt(m.nextPickupDate)} · ${m.pickupPlace || 'Sin lugar'}</small>${m.importantNote ? html`<small class="warn-txt">${ic('alert')} ${m.importantNote}</small>` : ''}<span class="mt-xs">${pickupBadge(m)}</span></span>
           ${canEdit() ? html`<button class="btn sm soft" data-action="med-picked" data-id="${m.id}">Retirado</button>` : ''}
         </div>`)}</div>`) : ''}
+      ${review.length ? section(`Por revisar con el profesional (${review.length})`, html`<p class="muted small pad">Se cumplió el tiempo indicado. Pregunta si se siguen dando y márcalo.</p><div class="stack">${review.map(reviewCard)}</div>`) : ''}
       ${active.length ? section(`En tratamiento (${active.length})`, html`<div class="stack">${active.map(medCard)}</div>`) : ''}
       ${inactive.length ? html`<details class="more-block"><summary>Suspendidos o terminados (${inactive.length})</summary><div class="stack">${inactive.map(medCard)}</div></details>` : ''}
     `,
@@ -114,8 +137,11 @@ export function renderDetail({ id }) {
         <div class="hero-ic">${ic('pill')}</div>
         <div><h1>${m.name} <span>${m.dose || ''}</span></h1>
         <p>${[m.amount, m.form].filter(Boolean).join(' · ')}</p>
-        ${!isMedActive(m) ? html`<span class="tag">Suspendido</span>` : ''}</div>
+        ${!isMedActive(m) ? html`<span class="tag ${medState(m) === 'revisar' ? 'warn' : ''}">${MED_STATE[medState(m)]}</span>` : ''}</div>
       </div>
+      ${m.importantNote ? html`<div class="card callout warn">${ic('alert')}<p><b>Importante:</b> ${m.importantNote}</p></div>` : ''}
+      ${medState(m) === 'revisar' ? html`<div class="card callout"><p><b>Se cumplió el tiempo indicado${m.endDate ? ` (${fmt(m.endDate)})` : ''}.</b> Pregunta ${proName(m.prescriberId) ? 'a ' + proName(m.prescriberId) : 'al profesional'} si se lo siguen dando.</p>
+        ${canEdit() ? html`<div class="row-wrap"><button class="btn primary" data-action="med-continue" data-id="${m.id}">${ic('check')} Sigue dándose</button><button class="btn ghost" data-action="med-stop" data-id="${m.id}">Se suspendió</button></div>` : ''}</div>` : ''}
       <div class="card kv">
         <div><span>Horarios</span><b>${(m.times || []).length ? m.times.join(' · ') : 'Según necesidad'}</b></div>
         ${m.withFood ? html`<div><span>Cómo tomarlo</span><b>${m.withFood}</b></div>` : ''}
@@ -146,6 +172,14 @@ export function renderDetail({ id }) {
 registerActions({
   'med-new': () => editMed(),
   'med-edit': (el) => editMed(byId('medications', el.dataset.id)),
+  // El profesional dijo que sigue: se vuelve a "en uso" (sin fecha de término o con una nueva)
+  'med-continue': (el) => editMed(byId('medications', el.dataset.id), { status: 'uso', endDate: '' }),
+  async 'med-stop'(el) {
+    const m = byId('medications', el.dataset.id);
+    const prev = { status: m.status || 'uso', active: m.active !== false, statusSince: m.statusSince || null };
+    await db.update('medications', m.id, { status: 'suspendido', active: false, statusSince: m.endDate && m.endDate < today() ? addDays(m.endDate, 1) : today() });
+    toast(`${m.name}: suspendido`, { undo: () => db.update('medications', m.id, prev) });
+  },
   async 'med-picked'(el) {
     const m = byId('medications', el.dataset.id);
     const t = today();
