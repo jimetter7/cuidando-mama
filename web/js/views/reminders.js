@@ -132,7 +132,7 @@ export function remRow(r) { return row(r); }
 const linkOf = (r) => {
   if (!r.linkId) return null;
   if (r.linkCol === 'exams') { const e = byId('exams', r.linkId); return e && { href: `#/examen/${e.id}`, label: `Examen: ${e.name}` }; }
-  if (r.linkCol === 'appointments') { const a = byId('appointments', r.linkId); return a && { href: `#/control/${a.id}`, label: `Control: ${a.specialty || 'médico'} (${fmt(a.date)})` }; }
+  if (r.linkCol === 'appointments') { const a = byId('appointments', r.linkId); return a && { href: `#/control/${a.id}`, label: `Control: ${a.specialty || 'médico'}${a.date ? ` (${fmt(a.date)})` : ' (por agendar)'}` }; }
   return null;
 };
 function row(r) {

@@ -7,9 +7,9 @@ import { formSheet } from '../forms.js';
 import { pushSupport, permission, enablePush, disablePush, pushEnabledHere, testPush, isIOS, isStandalone } from '../push.js';
 
 export const PREFS = {
-  doses: { label: 'Horario de remedios', desc: 'A la hora de cada dosis y si queda sin marcar' },
+  doses: { label: 'Horario de remedios', desc: 'A la hora de cada dosis, y 15 min después si nadie la marcó' },
   pickups: { label: 'Retiro de remedios', desc: '2 días antes y el mismo día' },
-  appointments: { label: 'Controles médicos', desc: 'El día anterior y 2 horas antes' },
+  appointments: { label: 'Controles médicos', desc: 'El día anterior, 2 horas antes, y si falta pedir hora' },
   exams: { label: 'Exámenes', desc: 'Preparación el día anterior; aviso si falta agendar' },
   therapies: { label: 'Terapias', desc: '1 hora antes de cada visita' },
   reminders: { label: 'Recordatorios', desc: 'Licencias, trámites, pagos y otros, con la anticipación elegida' },

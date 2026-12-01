@@ -17,6 +17,8 @@ import * as users from './views/users.js';
 import * as settings from './views/settings.js';
 import * as reminders from './views/reminders.js';
 import * as history from './views/history.js';
+import * as phones from './views/phones.js';
+import * as payments from './views/payments.js';
 
 const cfg = self.APP_CONFIG || {};
 // Modo demo: sin Firebase configurado, o abriendo la dirección con ?demo (datos de ejemplo solo en ese dispositivo)
@@ -48,6 +50,8 @@ const ROUTES = [
   [/^usuarios$/, () => users.render(), 'mas'],
   [/^ajustes$/, () => settings.render(), 'mas'],
   [/^historial$/, () => history.render(), 'mas'],
+  [/^telefonos$/, () => phones.render(), 'mas'],
+  [/^pagos$/, () => payments.render(), 'terapias'],
 ];
 const TABS = [
   ['hoy', 'home', 'Hoy'], ['remedios', 'pill', 'Remedios'], ['citas', 'calendar', 'Citas'],

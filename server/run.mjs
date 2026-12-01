@@ -36,7 +36,7 @@ async function main() {
 
   const [medications, therapies, professionals, members, users, tokens, reminders, therapyPlans, apptsSoon, exams, doseLogs, sessions] = await Promise.all([
     all('medications'), all('therapies'), all('professionals'), all('members'), all('users'), all('pushTokens'), all('reminders'), all('therapyPlans'),
-    where('appointments', 'date', '>=', addDays(today, -1)),
+    where('appointments', 'date', '>=', addDays(today, -1)).then(async (l) => [...l, ...(await where('appointments', 'status', '==', 'pendiente'))]),
     where('exams', 'status', 'in', ['pendiente', 'agendado']),
     where('doseLogs', 'date', '>=', addDays(today, -1)),
     where('sessions', 'date', '>=', addDays(today, -CAL_PAST)),

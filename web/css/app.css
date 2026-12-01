@@ -684,3 +684,36 @@ button.pt-photo:active { transform: scale(.93) rotate(-4deg); }
 .theme-sw .sw { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; font-size: 22px; box-shadow: var(--shadow); border: 3px solid var(--surface); }
 .theme-sw.on .sw { box-shadow: 0 0 0 3px var(--primary); }
 .theme-sw small { font-size: 12.5px; }
+
+/* Remedios por marcar (arriba en Hoy) */
+.doses.due { border: 1.5px solid color-mix(in srgb, var(--warn, #c98a00) 45%, var(--line)); }
+.due-head { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+.due-head > div { display: flex; flex-direction: column; }
+.due-head b { font-size: 17px; }
+.due-head small { color: var(--muted); }
+.doses.due .slot-time small { font-weight: 600; font-size: 12px; }
+.doses.due .btn.sm { align-self: flex-start; }
+
+/* Pagos a terapeutas */
+.warn-text { color: var(--warn); }
+.month-sum.four { grid-template-columns: repeat(2, 1fr); }
+@media (min-width: 560px) { .month-sum.four { grid-template-columns: repeat(4, 1fr); } }
+.month-sum .warn b { color: var(--warn); }
+.month-sum .ok b { color: var(--primary); }
+.pay-total { padding: 10px; }
+.pay-total .month-sum { margin: 0; }
+.pay-card .row { text-decoration: none; color: inherit; }
+.pay-card h3 { font-size: 17px; }
+.vdays { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.vday { font-size: 12.5px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: var(--warn-soft); color: var(--warn); }
+.vday.paid { background: var(--primary-soft); color: var(--primary); }
+.pay-old { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; padding: 10px 12px; border-radius: 12px; }
+.pay-old p { margin: 0; font-size: 14px; }
+.pay-link { margin-bottom: 12px; }
+/* Agenda telefónica */
+.tel-row { display: flex; align-items: center; gap: 8px; }
+.tel-open { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.tel-row span.tel-open { cursor: default; }
+.call-btns { display: flex; gap: 6px; flex: none; }
+.call-btns .icon-btn { background: var(--surface-2); }
+.call-btns .call { background: var(--primary); color: var(--on-primary); }

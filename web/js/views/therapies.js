@@ -2,7 +2,7 @@ import { html, ic, registerActions, toast, empty, section, confirmSheet, go, pho
 import { state, db, canEdit, proName, pro, byId, patientName } from '../store.js';
 import { today, fmt, monthKey, monthLabel, DAYS_SHORT, nowTime, toMin, dayLabel, addDays } from '../dates.js';
 import { formSheet } from '../forms.js';
-import { sessionsOf, therapyOn, SESSION_STATUS, therapyTitle, therapyWho, normType, planOf, planItems, planOn, planSkipId, pendingPlanDays, daysText } from '../domain.js';
+import { sessionsOf, therapyOn, SESSION_STATUS, therapyTitle, therapyWho, normType, planOf, planItems, planOn, planSkipId, pendingPlanDays, daysText, cycleOf, cycleLabel, cyclesOf, cycleDayOf, visitSummary, isPaidTherapy, sessFee } from '../domain.js';
 
 const TYPES = ['Kinesiología', 'Fonoaudiología', 'Terapia ocupacional', 'Psicología', 'Enfermería', 'Masoterapia', 'Cuidadora'];
 
@@ -13,7 +13,8 @@ const fields = [
   { name: 'slots', label: 'Días y horario fijos (opcional)', type: 'slots', hint: 'Solo si viene en días y horas fijos: así llega un aviso 1 hora antes.' },
   { name: 'modality', label: 'Dónde', type: 'chips', default: 'casa', options: [{ value: 'casa', label: 'En casa' }, { value: 'centro', label: 'En un centro' }] },
   { name: 'place', label: 'Dirección del centro', showIf: (v) => v.modality === 'centro' },
-  { name: 'fee', label: 'Valor por sesión (opcional)', type: 'number', min: 0, inputmode: 'numeric', placeholder: 'Ej. 25000', hint: 'Si es particular, la app suma lo que se debe cada mes.' },
+  { name: 'fee', label: 'Valor por visita (si la pagan ustedes)', type: 'number', min: 0, inputmode: 'numeric', placeholder: 'Ej. 30000', half: true },
+  { name: 'cycleDay', label: 'El ciclo de pago empieza el día', type: 'number', min: 1, max: 31, inputmode: 'numeric', placeholder: '1', half: true, hint: 'Ej. si les pagan del 15 al 14, pon 15.', showIf: (v) => Number(v.fee) > 0 },
   { name: 'startDate', label: 'Desde', type: 'date', half: true, default: () => today() },
   { name: 'endDate', label: 'Hasta', type: 'date', half: true },
   { name: 'goals', label: 'Objetivos / indicaciones', type: 'textarea', rows: 2, placeholder: 'Ej. Marcha con bastón, fortalecer brazo derecho' },
@@ -164,16 +165,16 @@ const schedText = (t) => {
   return Object.entries(g).map(([h, days]) => `${days.sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => DAYS_SHORT[d]).join(' · ')} ${h}`).join('  |  ') || 'Sin horario fijo';
 };
 
-function monthSummary(t, key = monthKey(today())) {
-  const ss = sessionsOf(t.id).filter((s) => monthKey(s.date) === key && s.status === 'realizada');
-  const owed = ss.filter((s) => !s.paid).length;
-  return { count: ss.length, total: ss.length * (t.fee || 0), owed: owed * (t.fee || 0), owedCount: owed };
-}
+/** "este mes" si el ciclo es el mes calendario; si no, "este ciclo". */
+export const cycleWord = (t) => (cycleDayOf(t) === 1 ? 'este mes' : 'este ciclo');
+/** Nombre de un ciclo: "Diciembre 2026" si va del 1 a fin de mes, o "15 nov – 14 dic". */
+export const cycleName = (t, c) => (cycleDayOf(t) === 1 ? monthLabel(monthKey(c.start)) : cycleLabel(c));
 
 function therapyCard(t) {
   const p = pro(t.professionalId);
   const last = sessionsOf(t.id).find((s) => s.status === 'realizada');
-  const ms = monthSummary(t);
+  const ms = visitSummary(t, cycleOf(t));
+  const owedAll = isPaidTherapy(t) ? visitSummary(t).owed : 0;
   const todaySlot = therapyOn(t, today())[0];
   return html`<a class="card ther-card ${t.active === false ? 'inactive' : ''}" href="#/terapia/${t.id}">
     <div class="row-between">
@@ -184,8 +185,8 @@ function therapyCard(t) {
     ${t.slots?.length ? html`<p class="sched">${ic('clock')} ${schedText(t)}</p>` : ''}
     <div class="row-wrap">
       ${todaySlot ? html`<span class="tag info">Hoy ${todaySlot.start}</span>` : ''}
-      <span class="tag">${ms.count} sesiones este mes</span>
-      ${t.fee && ms.owed ? html`<span class="tag warn">Por pagar ${money(ms.owed)}</span>` : ''}
+      <span class="tag">${ms.done.length} ${ms.done.length === 1 ? 'visita' : 'visitas'} ${cycleWord(t)}</span>
+      ${owedAll ? html`<span class="tag warn">Por pagar ${money(owedAll)}</span>` : ''}
       ${last ? html`<span class="tag">Última: ${fmt(last.date)}</span>` : ''}
     </div>
   </a>`;
@@ -218,6 +219,7 @@ export function render() {
     body: html`
       ${asks}
       ${!all.length && !(state.therapyPlans || []).length ? html`<div class="card">${empty('therapy', 'Sin terapias', `Agrega cada especialidad (kine, fono, terapia ocupacional…) con las personas que la hacen: por ejemplo "María Ignacia" y "Kine del consultorio". Luego define qué días le tocan a ${patientName()} y la app te preguntará con quién tuvo terapia.`, canEdit() ? html`<button class="btn primary" data-action="ther-new">${ic('plus')} Agregar terapia</button>` : '')}</div>` : ''}
+      ${payLink()}
       ${active.length && canEdit() ? html`<button class="btn soft block" data-action="session-new">${ic('check')} Registrar una visita</button>` : ''}
       ${Object.values(groups).map((g) => specialtyBlock(g.type, g.items))}
       ${inactive.length ? html`<details class="more-block"><summary>Terminadas (${inactive.length})</summary><div class="stack">${inactive.map(therapyCard)}</div></details>` : ''}
@@ -225,13 +227,24 @@ export function render() {
   };
 }
 
+/** Acceso a "Pagos a terapeutas" con el total por pagar. */
+function payLink() {
+  const paid = state.therapies.filter(isPaidTherapy);
+  if (!paid.length) return '';
+  const owed = paid.reduce((a, t) => a + visitSummary(t).owed, 0);
+  return html`<a class="card li li-link pay-link" href="#/pagos"><span class="li-ic c-ther">${ic('wallet')}</span>
+    <span class="li-main"><b>Pagos a terapeutas</b><small>${owed ? `Por pagar: ${money(owed)}` : 'Todo pagado'} · visitas y ciclos de pago</small></span>${ic('chev', 'chev')}</a>`;
+}
+
 export function renderDetail({ id }) {
   const t = byId('therapies', id);
   if (!t) return { title: 'Terapia', back: '#/terapias', body: empty('therapy', 'No encontrada', '') };
   const p = pro(t.professionalId);
   const ss = sessionsOf(t.id);
-  const months = {};
-  for (const s of ss) (months[monthKey(s.date)] ||= []).push(s);
+  // Visitas agrupadas por ciclo de pago (si el ciclo empieza el 1, es el mes calendario)
+  const cycles = ss.length ? cyclesOf(t).map((c) => ({ c, list: ss.filter((s) => s.date >= c.start && s.date <= c.end) })).filter((x) => x.list.length) : [];
+  const paid = isPaidTherapy(t);
+  const owedAll = paid ? visitSummary(t).owed : 0;
   return {
     title: t.type || 'Terapia', back: '#/terapias',
     actions: canEdit() ? html`<button class="icon-btn" data-action="ther-edit" data-id="${t.id}" aria-label="Editar">${ic('edit')}</button>` : '',
@@ -245,29 +258,46 @@ export function renderDetail({ id }) {
         ${p?.phone ? phoneLinks(p.phone) : ''}
         ${p ? html`<a class="chip-btn" href="#/profesional/${p.id}">${ic('user')} Ficha</a>` : ''}
       </div>
+      ${paid ? html`<div class="card kv">
+        <div><span>Valor por visita</span><b>${money(t.fee)}</b></div>
+        <div><span>Ciclo de pago</span><b>${cycleDayOf(t) === 1 ? 'Mes calendario (del 1 a fin de mes)' : `Del ${cycleDayOf(t)} de cada mes al ${cycleDayOf(t) - 1} del siguiente`}</b></div>
+        <div><span>Ciclo actual</span><b>${cycleLabel(cycleOf(t))}</b></div>
+        <div><span>Por pagar</span><b class="${owedAll ? 'warn-text' : ''}">${owedAll ? money(owedAll) : 'Nada, todo pagado'}</b></div>
+      </div>` : canEdit() ? html`<p class="muted small">¿Es particular? Anota el valor por visita (botón editar) y la app suma lo que se le debe en cada ciclo de pago.</p>` : ''}
       ${t.goals ? html`<div class="card callout"><b>Objetivos</b><p class="pre">${t.goals}</p></div>` : ''}
       ${!ss.length ? section('Visitas', html`<p class="muted pad">Todavía no hay visitas registradas.</p>`) : ''}
-      ${Object.entries(months).map(([k, list]) => {
-        const done = list.filter((s) => s.status === 'realizada');
-        const unpaid = done.filter((s) => !s.paid);
-        return section(monthLabel(k), html`
+      ${cycles.map(({ c, list }) => {
+        const v = visitSummary(t, c);
+        const now = c.start <= today() && c.end >= today();
+        return section(`${cycleName(t, c)}${now ? ' · en curso' : ''}`, html`
           <div class="card">
             <div class="month-sum">
-              <div><b>${done.length}</b><small>realizadas</small></div>
-              <div><b>${list.filter((s) => s.status === 'cancelada' || s.status === 'ausente').length}</b><small>canceladas</small></div>
-              ${t.fee ? html`<div><b>${money(done.length * t.fee)}</b><small>total</small></div>
-              <div class="${unpaid.length ? 'warn' : 'ok'}"><b>${money(unpaid.length * t.fee)}</b><small>por pagar</small></div>` : ''}
+              <div><b>${v.done.length}</b><small>${v.done.length === 1 ? 'visita' : 'visitas'}</small></div>
+              <div><b>${v.missed.length}</b><small>canceladas</small></div>
+              ${paid ? html`<div><b>${money(v.total)}</b><small>total</small></div>
+              <div class="${v.owed ? 'warn' : 'ok'}"><b>${money(v.owed)}</b><small>por pagar</small></div>` : ''}
             </div>
-            ${t.fee && unpaid.length && canEdit() ? html`<button class="btn soft sm" data-action="ther-payall" data-id="${t.id}" data-month="${k}">${ic('wallet')} Marcar ${unpaid.length} como pagadas</button>` : ''}
+            ${paid && v.unpaid.length && canEdit() ? html`<button class="btn soft sm" data-action="ther-paycycle" data-id="${t.id}" data-start="${c.start}" data-end="${c.end}">${ic('wallet')} Pagué este ciclo (${money(v.owed)})</button>` : ''}
             <div class="list">${list.map((s) => html`<button class="li li-link" data-action="session-edit" data-id="${s.id}" ${!canEdit() ? 'disabled' : ''}>
               <span class="date-box c-ther ${s.status}"><b>${s.date.slice(8)}</b><small>${DAYS_SHORT[new Date(s.date + 'T12:00').getDay()]}</small></span>
               <span class="li-main"><b>${s.start ? `${s.start}${s.end ? '–' + s.end : ''}` : SESSION_STATUS[s.status]}</b><small>${s.notes || (s.createdBy?.name ? 'Registró ' + s.createdBy.name : '')}</small></span>
-              ${s.status !== 'realizada' ? html`<span class="tag">${SESSION_STATUS[s.status]}</span>` : t.fee ? html`<span class="tag ${s.paid ? 'ok' : 'warn'}">${s.paid ? 'Pagada' : 'Por pagar'}</span>` : ''}
+              ${s.status !== 'realizada' ? html`<span class="tag">${SESSION_STATUS[s.status] || 'No le tocaba'}</span>` : paid ? html`<span class="tag ${s.paid ? 'ok' : 'warn'}">${s.paid ? 'Pagada' : money(sessFee(s, t))}</span>` : ''}
             </button>`)}</div>
           </div>`);
       })}
     `,
   };
+}
+
+/** Marca como pagadas las visitas de un ciclo (con confirmación y opción de deshacer). */
+export async function payCycle(t, c) {
+  const v = visitSummary(t, c);
+  if (!v.unpaid.length) return toast('Ese ciclo ya está pagado');
+  const who = therapyWho(t) || t.type;
+  if (!(await confirmSheet({ title: `Pago a ${who}`, message: `${v.unpaid.length} ${v.unpaid.length === 1 ? 'visita' : 'visitas'} del ciclo ${cycleLabel(c)}: ${money(v.owed)}.`, ok: 'Marcar pagado' }))) return;
+  const ids = v.unpaid.map((x) => x.id);
+  for (const id of ids) await db.update('sessions', id, { paid: true, paidAt: today() });
+  toast(`Pago registrado: ${money(v.owed)} a ${who}`, { undo: () => Promise.all(ids.map((id) => db.update('sessions', id, { paid: false, paidAt: null }))) });
 }
 
 registerActions({
@@ -315,11 +345,5 @@ registerActions({
     newSession(null);
   },
   'session-edit': (el) => { const s = byId('sessions', el.dataset.id); newSession(s.therapyId, s); },
-  async 'ther-payall'(el) {
-    const t = byId('therapies', el.dataset.id);
-    const list = sessionsOf(t.id).filter((s) => monthKey(s.date) === el.dataset.month && s.status === 'realizada' && !s.paid);
-    if (!(await confirmSheet({ title: 'Registrar pago', message: `${list.length} sesiones de ${monthLabel(el.dataset.month)} por ${money(list.length * t.fee)}.`, ok: 'Marcar pagadas' }))) return;
-    for (const s of list) await db.update('sessions', s.id, { paid: true, paidAt: today() });
-    toast('Pago registrado');
-  },
+  'ther-paycycle': (el) => payCycle(byId('therapies', el.dataset.id), { start: el.dataset.start, end: el.dataset.end }),
 });

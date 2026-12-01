@@ -50,7 +50,7 @@ export function remStatus(r) {
 }
 export const remTitle = (r) => r.title || remType(r).label;
 
-export const APPT_STATUS = { programado: 'Programado', realizado: 'Realizado', cancelado: 'Cancelado' };
+export const APPT_STATUS = { pendiente: 'Por agendar', programado: 'Programado', realizado: 'Realizado', cancelado: 'Cancelado' };
 export const EXAM_STATUS = { pendiente: 'Por agendar', agendado: 'Agendado', realizado: 'Realizado', resultado: 'Con resultado' };
 export const SESSION_STATUS = { realizada: 'Realizada', programada: 'Agendada', cancelada: 'Cancelada', ausente: 'No vino' };
 
@@ -195,6 +195,7 @@ export function calendarEvents(from, to) {
   const add = (date, it) => { if (!date || date < from || date > to) return; if (!map.has(date)) map.set(date, []); map.get(date).push({ date, ...it }); };
 
   for (const a of state.appointments) {
+    if (a.status === 'pendiente') { if (a.dueBy) add(a.dueBy, { type: 'appt', title: `Plazo: ${a.specialty || 'control médico'}`, sub: 'Control por agendar', href: `#/control/${a.id}`, tag: ['Por agendar', 'warn'] }); continue; }
     const tag = a.status === 'realizado' ? ['Realizado', 'ok'] : a.status === 'cancelado' ? ['Cancelado', ''] : a.date < t ? ['¿Se hizo?', 'warn'] : null;
     add(a.date, { type: 'appt', time: a.time, title: a.specialty || 'Control médico', sub: [proName(a.professionalId), a.modality === 'tele' ? 'Teleconsulta' : a.modality === 'domicilio' ? 'A domicilio' : a.place].filter(Boolean).join(' · '), href: `#/control/${a.id}`, tag, off: a.status === 'cancelado' });
   }
@@ -302,6 +303,11 @@ export function alerts() {
   }
   const rev = medsToReview();
   if (rev.length) out.push({ level: 'warn', icon: 'pill', title: rev.length === 1 ? `Revisar si sigue: ${rev[0].name}` : `${rev.length} remedios por revisar`, text: 'Terminó el tiempo indicado: pregunta al profesional si se siguen dando.', href: rev.length === 1 ? `#/remedio/${rev[0].id}` : '#/remedios' });
+  const pa = state.appointments.filter((a) => a.status === 'pendiente');
+  if (pa.length) {
+    const urgent = pa.filter((a) => a.dueBy && diffDays(t, a.dueBy) <= 14);
+    out.push({ level: urgent.length ? 'warn' : 'info', icon: 'steth', title: `${pa.length} control${pa.length > 1 ? 'es' : ''} por agendar`, text: pa.map((a) => a.specialty || 'Control').join(', '), href: pa.length === 1 ? `#/control/${pa[0].id}` : '#/citas/controles' });
+  }
   const pend = state.exams.filter((e) => e.status === 'pendiente');
   if (pend.length) {
     const urgent = pend.filter((e) => e.dueBy && diffDays(t, e.dueBy) <= 14);
@@ -310,11 +316,7 @@ export function alerts() {
   const rems = (state.reminders || []).map((r) => ({ r, s: remStatus(r) }));
   const lateR = rems.filter((x) => x.s.key === 'late');
   if (lateR.length) out.push({ level: 'danger', icon: 'bell', title: lateR.length === 1 ? `Atrasado: ${remTitle(lateR[0].r)}` : `${lateR.length} recordatorios atrasados`, text: lateR.length === 1 ? `Era para el ${fmt(remDate(lateR[0].r))}. Márcalo como hecho o cambia la fecha.` : lateR.map((x) => remTitle(x.r)).join(', '), href: lateR.length === 1 ? `#/recordatorio/${lateR[0].r.id}` : '#/recordatorios' });
-  // Dosis de hoy que ya pasaron hace más de 1 hora y no se marcaron
-  const now = toMin(nowTime());
-  const missed = [];
-  for (const s of doseSlots(t)) if (toMin(s.time) + 60 < now) for (const m of s.meds) if (!doseLog(t, m.id, s.time)) missed.push(`${m.name} (${s.time})`);
-  if (missed.length) out.push({ level: 'danger', icon: 'pill', title: 'Dosis sin marcar', text: missed.join(', '), href: '#/hoy' });
+  // (Las dosis sin marcar se muestran arriba en "Hoy", listas para marcar)
   return out;
 }
 
@@ -355,4 +357,38 @@ export function activeLicenses(date = today()) {
 /** Recordatorios pendientes, los más urgentes primero (atrasados, luego por fecha; sin fecha al final). */
 export function pendingReminders() {
   return (state.reminders || []).filter((r) => !r.done).sort((a, b) => (remDate(a) || '9999').localeCompare(remDate(b) || '9999'));
+}
+
+// ---------- Terapeutas particulares: ciclo de pago, visitas y cuánto se les debe ----------
+const pad2 = (n) => String(n).padStart(2, '0');
+const cycleStartIn = (y, m, D) => `${y}-${pad2(m)}-${pad2(Math.min(D, new Date(y, m, 0).getDate()))}`;
+export const cycleDayOf = (t) => Math.min(Math.max(Math.round(Number(t?.cycleDay)) || 1, 1), 31);
+/** Ciclo de pago que contiene la fecha. Si el ciclo empieza el 15, va del 15 al 14 del mes siguiente. */
+export function cycleOf(t, date = today()) {
+  const D = cycleDayOf(t);
+  const [y, m] = date.split('-').map(Number);
+  let [sy, sm] = [y, m];
+  if (date < cycleStartIn(y, m, D)) [sy, sm] = m === 1 ? [y - 1, 12] : [y, m - 1];
+  const [ny, nm] = sm === 12 ? [sy + 1, 1] : [sy, sm + 1];
+  return { start: cycleStartIn(sy, sm, D), end: addDays(cycleStartIn(ny, nm, D), -1) };
+}
+export const cycleLabel = (c) => `${fmt(c.start, { weekday: false })} – ${fmt(c.end, { weekday: false })}`;
+export const isPaidTherapy = (t) => Number(t?.fee) > 0;
+export const sessFee = (s, t) => Number(s.fee) || Number(t?.fee) || 0;
+/** Resumen de las visitas de una terapia entre dos fechas (o todas). */
+export function visitSummary(t, { start = '', end = '9999' } = {}) {
+  const list = state.sessions.filter((s) => s.therapyId === t.id && s.date >= start && s.date <= end);
+  const done = list.filter((s) => s.status === 'realizada').sort((a, b) => a.date.localeCompare(b.date));
+  const unpaid = done.filter((s) => !s.paid);
+  const sum = (l) => l.reduce((a, s) => a + sessFee(s, t), 0);
+  return { list, done, unpaid, missed: list.filter((s) => s.status === 'cancelada' || s.status === 'ausente'), total: sum(done), owed: sum(unpaid) };
+}
+/** Ciclos (del más nuevo al más antiguo) en que hubo visitas, empezando por el actual. */
+export function cyclesOf(t) {
+  const out = [];
+  const seen = new Set();
+  const add = (c) => { if (!seen.has(c.start)) { seen.add(c.start); out.push(c); } };
+  add(cycleOf(t));
+  for (const s of state.sessions) if (s.therapyId === t.id && s.date) add(cycleOf(t, s.date));
+  return out.sort((a, b) => b.start.localeCompare(a.start));
 }

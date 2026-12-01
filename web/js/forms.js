@@ -31,7 +31,7 @@ function control(f, v) {
         <datalist id="${lid}">${f.options.map((o) => html`<option value="${o}"></option>`)}</datalist>`;
     }
     case 'pro': {
-      const list = [...state.professionals].sort((a, b) => a.name.localeCompare(b.name));
+      const list = state.professionals.filter((p) => p.kind !== 'contacto' || p.id === v).sort((a, b) => a.name.localeCompare(b.name));
       return html`<div class="select"><select id="${id}" name="${f.name}" data-pro>
           <option value="">— Sin asignar —</option>
           ${list.map((p) => html`<option value="${p.id}" ${raw(p.id === v ? 'selected' : '')}>${p.name}${p.specialty ? ' · ' + p.specialty : ''}</option>`)}

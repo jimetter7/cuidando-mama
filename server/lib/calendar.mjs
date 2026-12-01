@@ -41,7 +41,7 @@ const on = (ctx, k) => ({ ...CAL_DEFAULTS, ...(ctx.cats || {}) })[k] === true;
 const norm = (s) => (s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
 export function apptEvent(a, ctx) {
-  if (!on(ctx, 'appt') || !a.date) return null;
+  if (!on(ctx, 'appt') || !a.date || a.status === 'pendiente') return null;
   const pro = ctx.pro(a.professionalId);
   const where = a.modality === 'tele' ? 'Teleconsulta' : a.modality === 'domicilio' ? 'A domicilio' : a.place || '';
   const mark = a.status === 'realizado' ? '✓ ' : a.status === 'cancelado' ? '✗ Cancelado: ' : '';

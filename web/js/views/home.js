@@ -1,6 +1,6 @@
 import { html, ic, registerActions, toast, empty, section, openSheet, onLongPress, go, initials } from '../ui.js';
 import { state, db, canEdit, patientName, patientPhoto, firstName } from '../store.js';
-import { today, fmt, dayLabel, nowTime, toMin, greeting } from '../dates.js';
+import { today, fmt, dayLabel, nowTime, toMin, greeting, addDays } from '../dates.js';
 import { doseSlots, doseLog, doseId, doseProgress, upcoming, alerts, TYPES, activeLicenses } from '../domain.js';
 import { quickLog, LOG_TYPES } from './log.js';
 import { pendingReminders, remStatus } from '../domain.js';
@@ -27,6 +27,8 @@ export const QUICK = {
   bitacora: { label: 'Bitácora', icon: 'book', href: '#/bitacora' },
   ficha: { label: 'Ficha urgencia', icon: 'idcard', href: '#/ficha' },
   profesionales: { label: 'Profesionales', icon: 'users', href: '#/profesionales' },
+  telefonos: { label: 'Teléfonos', icon: 'phone', href: '#/telefonos' },
+  pagos: { label: 'Pagos terapeutas', icon: 'wallet', href: '#/pagos' },
 };
 const QUICK_DEFAULT = ['presion', 'session', 'appt', 'rem'];
 const PINS = 4;
@@ -157,6 +159,46 @@ export function ring(done, total, size = 64) {
   </svg>`;
 }
 
+function doseBtn(date, m, time, log, disabled) {
+  return html`<button class="dose ${log ? 'on' : ''}" data-action="dose" data-date="${date}" data-med="${m.id}" data-time="${time}" ${disabled ? 'disabled' : ''} aria-pressed="${log ? 'true' : 'false'}">
+    <span class="dose-check">${ic('check')}</span>
+    <span class="dose-txt"><b>${m.name}</b> <span>${[m.dose, m.amount].filter(Boolean).join(' · ')}</span>
+    ${log ? html`<small>✓ ${firstName(log.byName)} ${log.at ? new Date(log.at).toTimeString().slice(0, 5) : ''}</small>` : m.withFood && m.withFood !== 'indiferente' ? html`<small>${m.withFood}</small>` : ''}</span>
+  </button>`;
+}
+
+/** Dosis cuya hora ya llegó (últimas 12 h, incluidas las de anoche) y que nadie marcó. */
+export function dueDoses() {
+  const now = Date.now();
+  const out = [];
+  for (const date of [addDays(today(), -1), today()]) {
+    for (const s of doseSlots(date)) {
+      const at = new Date(`${date}T${s.time}:00`).getTime();
+      if (at > now || at <= now - 12 * 3600e3) continue;
+      const meds = s.meds.filter((m) => !doseLog(date, m.id, s.time));
+      if (meds.length) out.push({ date, time: s.time, meds, mins: Math.floor((now - at) / 6e4) });
+    }
+  }
+  return out;
+}
+const ago = (n) => (n < 1 ? 'ahora' : n < 60 ? `hace ${n} min` : `hace ${Math.floor(n / 60)} h${n % 60 >= 10 ? ' ' + (n % 60) + ' min' : ''}`);
+
+/** Arriba en "Hoy": los remedios que ya tocaban y esperan que alguien los marque. */
+function dueCard() {
+  const due = dueDoses();
+  if (!due.length) return '';
+  const n = due.reduce((a, s) => a + s.meds.length, 0);
+  return html`<div class="card doses due">
+    <div class="due-head"><span class="li-ic c-med">${ic('pill')}</span>
+      <div><b>${n === 1 ? 'Falta marcar 1 remedio' : `Faltan marcar ${n} remedios`}</b><small>Ya pasó la hora. Tócalos cuando se los den.</small></div></div>
+    ${due.map((s) => html`<div class="slot ${s.mins >= 60 ? 'late' : ''}">
+      <div class="slot-time">${s.date !== today() ? html`<small class="muted">ayer</small>` : ''}${s.time}<span class="tag ${s.mins >= 60 ? 'danger' : 'warn'}">${ago(s.mins)}</span></div>
+      <div class="slot-meds">${s.meds.map((m) => doseBtn(s.date, m, s.time, null, !canEdit()))}
+        ${s.meds.length > 1 && canEdit() ? html`<button class="btn soft sm" data-action="dose-all" data-date="${s.date}" data-time="${s.time}">${ic('check')} Marcar las ${s.meds.length} de las ${s.time}</button>` : ''}</div>
+    </div>`)}
+  </div>`;
+}
+
 /** Checklist de dosis de un día. `logs` (opcional): registros traídos aparte para días antiguos; en ese caso es solo lectura. */
 export function dosesCard(date = today(), { logs } = {}) {
   const slots = doseSlots(date);
@@ -177,14 +219,7 @@ export function dosesCard(date = today(), { logs } = {}) {
       const late = !allDone && (date < today() || (isToday && toMin(s.time) + 60 < now));
       return html`<div class="slot ${allDone ? 'done' : ''} ${late ? 'late' : ''}">
         <div class="slot-time">${s.time}${late && isToday ? html`<span class="tag danger">atrasada</span>` : ''}</div>
-        <div class="slot-meds">${s.meds.map((m) => {
-          const log = find(m.id, s.time);
-          return html`<button class="dose ${log ? 'on' : ''}" data-action="dose" data-date="${date}" data-med="${m.id}" data-time="${s.time}" ${!canEdit() || logs ? 'disabled' : ''} aria-pressed="${log ? 'true' : 'false'}">
-            <span class="dose-check">${ic('check')}</span>
-            <span class="dose-txt"><b>${m.name}</b> <span>${[m.dose, m.amount].filter(Boolean).join(' · ')}</span>
-            ${log ? html`<small>✓ ${firstName(log.byName)} ${log.at ? new Date(log.at).toTimeString().slice(0, 5) : ''}</small>` : m.withFood && m.withFood !== 'indiferente' ? html`<small>${m.withFood}</small>` : ''}</span>
-          </button>`;
-        })}</div>
+        <div class="slot-meds">${s.meds.map((m) => doseBtn(date, m, s.time, find(m.id, s.time), !canEdit() || logs))}</div>
       </div>`;
     })}
   </div>`;
@@ -223,6 +258,7 @@ export function render() {
         </div>
       </div>
       ${quickBar()}
+      ${dueCard()}
       ${al.length ? html`<div class="alerts">${al.map((a) => html`<a class="alert ${a.level}" href="${a.href}">${ic(a.icon)}<span><b>${a.title}</b><small>${a.text}</small></span>${ic('chev', 'chev')}</a>`)}</div>` : ''}
       ${askCards({ home: true })}
       ${section('Remedios', dosesCard())}
@@ -245,6 +281,22 @@ registerActions({
         if (navigator.vibrate) navigator.vibrate(15);
       }
     } catch (e) { toast('No se pudo guardar', { kind: 'error' }); }
+  },
+  async 'dose-all'(el) {
+    const { date, time } = el.dataset;
+    const slot = dueDoses().find((s) => s.date === date && s.time === time);
+    if (!slot) return;
+    el.disabled = true;
+    const ids = [];
+    try {
+      for (const m of slot.meds) {
+        const id = doseId(date, m.id, time);
+        await db.set('doseLogs', id, { date, medId: m.id, time, status: 'taken', at: Date.now(), byName: state.user?.name || '' });
+        ids.push(id);
+      }
+      if (navigator.vibrate) navigator.vibrate(15);
+      toast(`Marcados los remedios de las ${time}`, { undo: () => Promise.all(ids.map((id) => db.remove('doseLogs', id))) });
+    } catch (e) { el.disabled = false; toast('No se pudo guardar', { kind: 'error' }); }
   },
   'quick-bp': () => quickLog('presion'),
   'quick-note': () => quickLog('nota'),

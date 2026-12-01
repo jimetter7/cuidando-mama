@@ -39,13 +39,14 @@ const SPECIALTIES = ['Neurología', 'Fisiatría', 'Medicina general', 'Medicina 
 const apptFields = [
   { name: 'specialty', label: 'Especialidad', type: 'datalist', options: SPECIALTIES, required: true, placeholder: 'Ej. Neurología' },
   { name: 'professionalId', label: 'Profesional', type: 'pro' },
-  { name: 'date', label: 'Fecha', type: 'date', required: true, half: true },
-  { name: 'time', label: 'Hora', type: 'time', half: true },
+  { name: 'status', label: 'Estado', type: 'chips', default: 'programado', required: true, options: Object.entries(APPT_STATUS).map(([value, label]) => ({ value, label })) },
+  { name: 'dueBy', label: 'Hacer antes de (opcional)', type: 'date', hint: 'Ej. "control en 3 meses": la app te recuerda pedir la hora a tiempo.', showIf: (v) => v.status === 'pendiente' },
+  { name: 'date', label: 'Fecha', type: 'date', required: true, half: true, showIf: (v) => v.status !== 'pendiente' },
+  { name: 'time', label: 'Hora', type: 'time', half: true, showIf: (v) => v.status !== 'pendiente' },
   { name: 'modality', label: 'Modalidad', type: 'chips', default: 'presencial', options: [{ value: 'presencial', label: 'Presencial' }, { value: 'domicilio', label: 'A domicilio' }, { value: 'tele', label: 'Teleconsulta' }] },
   { name: 'place', label: 'Lugar', placeholder: 'Ej. Hospital del Salvador, box 12', showIf: (v) => v.modality !== 'tele' && v.modality !== 'domicilio' },
   { name: 'reason', label: 'Motivo / qué preguntar', type: 'textarea', rows: 2, placeholder: 'Ej. Control post ACV, preguntar por la presión alta de la tarde' },
-  { name: 'companion', label: 'Quién la acompaña', type: 'member' },
-  { name: 'status', label: 'Estado', type: 'chips', default: 'programado', required: true, options: Object.entries(APPT_STATUS).map(([value, label]) => ({ value, label })) },
+  { name: 'companion', label: 'Quién la acompaña', type: 'member', showIf: (v) => v.status !== 'pendiente' },
   { name: 'outcome', label: 'Indicaciones del médico', type: 'textarea', rows: 3, placeholder: 'Cambios de remedios, exámenes pedidos, próximo control…', showIf: (v) => v.status === 'realizado' },
   { name: 'files', label: 'Adjuntar orden o documento', type: 'files' },
 ];
@@ -55,10 +56,11 @@ export function editAppointment(a, preset = {}) {
     title: a ? 'Editar control' : 'Nuevo control médico', fields: apptFields, values: a || preset,
     async onSave(v) {
       const { files, ...data } = v;
+      if (data.status === 'pendiente') { data.date = ''; data.time = ''; } else data.dueBy = '';
       let id = a?.id;
       if (id) await db.update('appointments', id, data); else id = await db.add('appointments', data);
       if (files.length) await saveFiles(files, 'appointment', id);
-      toast(a ? 'Control actualizado' : 'Control agendado');
+      toast(data.status === 'pendiente' ? 'Control anotado: por agendar' : a ? 'Control actualizado' : 'Control agendado');
     },
     onDelete: a && (async () => {
       if (!(await confirmSheet({ title: 'Eliminar control', message: 'Si no se hizo, puedes marcarlo como "Cancelado" en vez de borrarlo.', ok: 'Eliminar', danger: true }))) return false;
@@ -69,6 +71,14 @@ export function editAppointment(a, preset = {}) {
 }
 
 function apptRow(a) {
+  if (a.status === 'pendiente') {
+    const urgent = a.dueBy && diffDays(today(), a.dueBy) <= 7;
+    return html`<a class="li li-link" href="#/control/${a.id}">
+      <span class="li-ic c-appt">${ic('steth')}</span>
+      <span class="li-main"><b>${a.specialty || 'Control'}</b><small>${[a.dueBy ? `Antes del ${fmt(a.dueBy)}` : 'Sin fecha límite', proName(a.professionalId)].filter(Boolean).join(' · ')}</small></span>
+      <span class="tag ${urgent ? 'danger' : 'warn'}">${urgent ? 'Urgente' : 'Por agendar'}</span>
+    </a>`;
+  }
   const past = a.date < today();
   return html`<a class="li li-link" href="#/control/${a.id}">
     <span class="date-box c-appt ${a.status}"><b>${a.date.slice(8)}</b><small>${fmt(a.date, { weekday: false }).split(' ')[1]}</small></span>
@@ -78,12 +88,14 @@ function apptRow(a) {
 }
 
 function controlesBody() {
-  const list = [...state.appointments].sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || '')));
+  const list = [...state.appointments].sort((a, b) => ((a.date || '') + (a.time || '')).localeCompare((b.date || '') + (b.time || '')));
+  const pend = list.filter((a) => a.status === 'pendiente').sort((a, b) => (a.dueBy || '9999').localeCompare(b.dueBy || '9999'));
   const next = list.filter((a) => a.status === 'programado' && a.date >= today());
   const check = list.filter((a) => a.status === 'programado' && a.date < today());
-  const past = list.filter((a) => a.status !== 'programado').reverse();
+  const past = list.filter((a) => a.status === 'realizado' || a.status === 'cancelado').reverse();
   if (!list.length) return html`<div class="card">${empty('steth', 'Sin controles registrados', 'Agenda los controles con cada especialidad y la app te los recordará.', canEdit() ? html`<button class="btn primary" data-action="appt-new">${ic('plus')} Nuevo control</button>` : '')}</div>`;
   return html`
+    ${pend.length ? section(`Por agendar (${pend.length})`, html`<div class="card list">${pend.map(apptRow)}</div>`) : ''}
     ${check.length ? section('Por confirmar', html`<div class="card list">${check.map(apptRow)}</div>`) : ''}
     ${section('Próximos', next.length ? html`<div class="card list">${next.map(apptRow)}</div>` : html`<p class="muted pad">No hay controles próximos.</p>`)}
     ${past.length ? section('Historial', html`<div class="card list">${past.slice(0, 30).map(apptRow)}</div>`) : ''}`;
@@ -100,9 +112,10 @@ export function renderAppt({ id }) {
     body: html`
       <div class="hero c-appt"><div class="hero-ic">${ic('steth')}</div>
         <div><h1>${a.specialty || 'Control médico'}</h1>
-        <p>${fmt(a.date, { long: true })}${a.time ? ' · ' + a.time : ''}</p>
-        <span class="tag ${a.status === 'realizado' ? 'ok' : a.status === 'cancelado' ? '' : 'info'}">${APPT_STATUS[a.status] || ''}${a.status === 'programado' ? ' · ' + rel(a.date) : ''}</span></div>
+        <p>${a.status === 'pendiente' ? (a.dueBy ? `Pedir hora antes del ${fmt(a.dueBy, { long: true })}` : 'Falta pedir la hora') : fmt(a.date, { long: true }) + (a.time ? ' · ' + a.time : '')}</p>
+        <span class="tag ${a.status === 'realizado' ? 'ok' : a.status === 'cancelado' ? '' : a.status === 'pendiente' ? 'warn' : 'info'}">${APPT_STATUS[a.status] || ''}${a.status === 'programado' ? ' · ' + rel(a.date) : ''}</span></div>
       </div>
+      ${a.status === 'pendiente' && canEdit() ? html`<button class="btn primary block" data-action="appt-schedule" data-id="${a.id}">${ic('calendar')} Ya pedí la hora: poner fecha</button>` : ''}
       ${a.status === 'programado' && a.date <= today() && canEdit() ? html`<div class="card callout"><p><b>¿Cómo resultó el control?</b> Anota las indicaciones para no olvidarlas.</p>
         <div class="row-wrap"><button class="btn primary" data-action="appt-done" data-id="${a.id}">${ic('check')} Marcar realizado</button><button class="btn ghost" data-action="appt-cancel" data-id="${a.id}">No se hizo</button></div></div>` : ''}
       <div class="card kv">
@@ -115,10 +128,10 @@ export function renderAppt({ id }) {
       <div class="row-wrap">
         ${p?.phone ? phoneLinks(p.phone) : ''}
         ${a.place && a.modality !== 'tele' ? html`<a class="chip-btn" target="_blank" rel="noopener" href="${mapsLink(a.place)}">${ic('pin')} Cómo llegar</a>` : ''}
-        <a class="chip-btn" target="_blank" rel="noopener" href="${gcalLink({ title: `Control ${a.specialty || ''}`, date: a.date, time: a.time, details: [proName(a.professionalId), a.reason].filter(Boolean).join('\n'), location: a.place || '' })}">${ic('calPlus')} A mi Calendar</a>
-        ${canEdit() ? html`<button class="chip-btn" data-action="appt-next" data-id="${a.id}">${ic('plus')} Agendar próximo</button>` : ''}
+        ${a.date ? html`<a class="chip-btn" target="_blank" rel="noopener" href="${gcalLink({ title: `Control ${a.specialty || ''}`, date: a.date, time: a.time, details: [proName(a.professionalId), a.reason].filter(Boolean).join('\n'), location: a.place || '' })}">${ic('calPlus')} A mi Calendar</a>` : ''}
+        ${canEdit() && a.status !== 'pendiente' ? html`<button class="chip-btn" data-action="appt-next" data-id="${a.id}">${ic('plus')} Agendar próximo</button>` : ''}
       </div>
-      ${a.status === 'programado' && medsToReview().length ? html`<div class="card callout warn">${ic('pill')}<p><b>Para preguntar en este control:</b> si se siguen dando ${medsToReview().map((m) => m.name).join(', ')} (terminó el tiempo indicado).</p></div>` : ''}
+      ${(a.status === 'programado' || a.status === 'pendiente') && medsToReview().length ? html`<div class="card callout warn">${ic('pill')}<p><b>Para preguntar en este control:</b> si se siguen dando ${medsToReview().map((m) => m.name).join(', ')} (terminó el tiempo indicado).</p></div>` : ''}
       ${linkedReminders('appointments', a.id, apptPresets(a))}
       ${section('Adjuntos', attachmentsBlock('appointment', a.id))}
     `,
@@ -228,13 +241,14 @@ export function render({ tab = 'agenda' } = {}) {
   const isExam = tab === 'examenes';
   const isAgenda = tab === 'agenda' || tab === 'lista';
   const pendCount = state.exams.filter((e) => e.status === 'pendiente').length;
+  const apptPend = state.appointments.filter((a) => a.status === 'pendiente').length;
   return {
     title: 'Citas', root: true, wide: tab === 'agenda',
     fab: canEdit() ? { action: isExam ? 'exam-new' : 'appt-new', label: isExam ? 'Examen' : 'Control' } : null,
     body: html`
       <div class="segmented" role="tablist">
         <a role="tab" href="#/citas" class="${isAgenda ? 'on' : ''}">${ic('calendar')} Calendario</a>
-        <a role="tab" href="#/citas/controles" class="${tab === 'controles' ? 'on' : ''}">${ic('steth')} Controles</a>
+        <a role="tab" href="#/citas/controles" class="${tab === 'controles' ? 'on' : ''}">${ic('steth')} Controles ${apptPend ? html`<span class="count">${apptPend}</span>` : ''}</a>
         <a role="tab" href="#/citas/examenes" class="${isExam ? 'on' : ''}">${ic('flask')} Exámenes ${pendCount ? html`<span class="count">${pendCount}</span>` : ''}</a>
       </div>
       ${tab === 'agenda' ? calendarBody() : isAgenda ? agendaBody() : isExam ? examenesBody() : controlesBody()}`,
@@ -244,11 +258,12 @@ export function render({ tab = 'agenda' } = {}) {
 registerActions({
   'appt-new': () => editAppointment(),
   'appt-edit': (el) => editAppointment(byId('appointments', el.dataset.id)),
+  'appt-schedule': (el) => editAppointment({ ...byId('appointments', el.dataset.id), status: 'programado' }),
   'appt-done': (el) => editAppointment({ ...byId('appointments', el.dataset.id), status: 'realizado' }),
   async 'appt-cancel'(el) { await db.update('appointments', el.dataset.id, { status: 'cancelado' }); toast('Marcado como cancelado'); },
   'appt-next'(el) {
     const a = byId('appointments', el.dataset.id);
-    editAppointment(null, { specialty: a.specialty, professionalId: a.professionalId, place: a.place, modality: a.modality, status: 'programado' });
+    editAppointment(null, { specialty: a.specialty, professionalId: a.professionalId, place: a.place, modality: a.modality, status: 'pendiente' });
   },
   'link-rem'(el) {
     const { col, id, i } = el.dataset;

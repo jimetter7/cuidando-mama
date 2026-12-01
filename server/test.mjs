@@ -32,7 +32,13 @@ const dose = r.find((x) => x.key === 'dose:2026-11-27:08:00');
 assert.ok(dose && dose.body.includes('Losartán') && !dose.body.includes('Aspirina'));
 // Si ya se marcó, no avisa
 assert.ok(!keys(at('2026-11-27', '08:05'), { ...base, doseLogs: [{ id: '2026-11-27_m1_0800' }] }).includes('dose:2026-11-27:08:00'));
-// 09:10 → aviso de dosis sin marcar; la kine (10:00) avisa 1 h antes
+// 08:16 → "¿ya le dieron los remedios?" (15 min después) y ya no el aviso de la hora
+assert.ok(keys(at('2026-11-27', '08:16')).includes('dosemiss:2026-11-27:08:00'));
+assert.ok(!keys(at('2026-11-27', '08:16')).includes('dose:2026-11-27:08:00'));
+assert.ok(!keys(at('2026-11-27', '08:10')).includes('dosemiss:2026-11-27:08:00'));
+// Si se marcó, no pregunta
+assert.ok(!keys(at('2026-11-27', '08:16'), { ...base, doseLogs: [{ id: '2026-11-27_m1_0800' }] }).includes('dosemiss:2026-11-27:08:00'));
+// 09:10 → la kine (10:00) avisa 1 h antes
 assert.ok(keys(at('2026-11-27', '09:10')).includes('dosemiss:2026-11-27:08:00'));
 assert.ok(keys(at('2026-11-27', '09:10')).includes('ther:t1:2026-11-27:10:00'));
 // 10:05 → retiro en 2 días; 11:35 → registrar la visita
@@ -44,6 +50,11 @@ const ev = keys(at('2026-11-27', '19:05'));
 assert.ok(ev.includes('appt:a1:2026-11-28:d1') && ev.includes('exam:e1:2026-11-28:d1'));
 // Sábado 08:31 → control a las 10:30 (2 h antes)
 assert.ok(keys(at('2026-11-28', '08:31')).includes('appt:a1:2026-11-28:10:30:h2'));
+// Control por agendar: avisa 14, 7 y 2 días antes del plazo
+const pa = { ...base, appointments: [{ id: 'a9', specialty: 'Fisiatría', status: 'pendiente', dueBy: '2026-12-04' }] };
+assert.ok(keys(at('2026-11-27', '10:05'), pa).includes('apptdue:a9:2026-12-04:7'));
+assert.ok(!keys(at('2026-11-27', '10:05'), pa).some((k) => k.startsWith('appt:')));
+assert.equal(apptEvent({ id: 'a9', status: 'pendiente', date: '' }, { tz: TZ, cats: { appt: true }, pro: () => null, memberName: (e) => e, link: () => '' }), null);
 // Nada antiguo (> 3 h)
 assert.ok(!keys(at('2026-11-27', '23:59')).includes('dose:2026-11-27:08:00'));
 

@@ -2,6 +2,7 @@
 import { zoned, localDate, addDays, weekday, toMin, fromMin, fmtDate } from './time.mjs';
 
 export const LOOKBACK_MS = 3 * 3600e3; // si el robot se atrasa, igual envía lo de las últimas 3 h
+export const DOSE_CHECK_MIN = 15;      // minutos después de la hora del remedio: "¿ya se los dieron?"
 
 const isActive = (m, date) => m.active !== false && !(m.startDate && m.startDate > date) && !(m.endDate && m.endDate < date);
 const doseKey = (date, medId, time) => `${date}_${medId}_${time.replace(':', '')}`;
@@ -18,19 +19,21 @@ export function computeReminders(data, now, tz) {
   const taken = new Set(data.doseLogs.map((l) => l.id));
   const today = localDate(now, tz);
   const days = [addDays(today, -1), today, addDays(today, 1)];
-  const add = (r) => { if (r.at <= now && r.at > now - LOOKBACK_MS) out.push(r); };
+  // until: después de esa hora el aviso ya no sirve (lo reemplaza otro más nuevo)
+  const add = (r) => { if (r.at <= now && r.at > now - LOOKBACK_MS && !(r.until && now >= r.until)) { delete r.until; out.push(r); } };
 
-  // ---- Remedios: a la hora de cada dosis, y aviso si quedó sin marcar ----
+  // ---- Remedios: a la hora de cada dosis, y 15 min después si nadie la marcó ----
   for (const date of days) {
     const slots = {};
     for (const m of data.medications) if (isActive(m, date)) for (const t of m.times || []) (slots[t] ||= []).push(m);
     for (const [time, meds] of Object.entries(slots)) {
       const pending = meds.filter((m) => !taken.has(doseKey(date, m.id, time)));
       if (!pending.length) continue;
-      add({ key: `dose:${date}:${time}`, at: zoned(date, time, tz), category: 'doses', url: './#/hoy',
+      const at = zoned(date, time, tz), check = at + DOSE_CHECK_MIN * 60e3;
+      add({ key: `dose:${date}:${time}`, at, until: check, category: 'doses', url: './#/hoy',
         title: `💊 Remedios de las ${time}`, body: pending.map((m) => [medLabel(m), m.amount].filter(Boolean).join(' · ')).join('\n') + '\nToca para marcarlos.' });
-      add({ key: `dosemiss:${date}:${time}`, at: zoned(date, time, tz) + 60 * 60e3, category: 'doses', url: './#/hoy',
-        title: `⚠️ Falta marcar remedios de las ${time}`, body: `${pending.map((m) => m.name).join(', ')}. Si ya se los dieron, márcalos en la app.` });
+      add({ key: `dosemiss:${date}:${time}`, at: check, category: 'doses', url: './#/hoy',
+        title: `⏰ ¿Ya le dieron los remedios de las ${time}?`, body: `Falta marcar: ${pending.map((m) => m.name).join(', ')}.\nSi ya se los dieron, márcalos en la app.` });
     }
   }
 
@@ -77,6 +80,15 @@ export function computeReminders(data, now, tz) {
     const at = a.time ? zoned(a.date, a.time, tz) - 2 * 3600e3 : zoned(a.date, '08:00', tz);
     add({ key: `appt:${a.id}:${a.date}:${a.time || 'day'}:h2`, at, category: 'appointments', url: `./#/control/${a.id}`,
       title: a.time ? `🩺 A las ${a.time}: ${what}` : `🩺 Hoy: ${what}`, body: detail });
+  }
+
+  // Controles por agendar ("control en 3 meses"): recordar pedir la hora antes del plazo
+  for (const a of data.appointments) {
+    if (a.status !== 'pendiente' || !a.dueBy) continue;
+    for (const n of [14, 7, 2]) {
+      add({ key: `apptdue:${a.id}:${a.dueBy}:${n}`, at: zoned(addDays(a.dueBy, -n), '10:00', tz), category: 'appointments', url: `./#/control/${a.id}`,
+        title: `🩺 Falta pedir hora: ${a.specialty || 'control médico'}`, body: `El control debería ser antes del ${fmtDate(a.dueBy)}.${a.professionalId ? ' Con ' + proName(a.professionalId) + '.' : ''}` });
+    }
   }
 
   // ---- Exámenes ----

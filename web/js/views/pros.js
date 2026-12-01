@@ -2,7 +2,8 @@ import { html, ic, registerActions, toast, empty, section, confirmSheet, go, pho
 import { state, db, canEdit, byId } from '../store.js';
 import { fmt } from '../dates.js';
 import { formSheet } from '../forms.js';
-import { relatedOf } from '../domain.js';
+import { relatedOf, isPaidTherapy } from '../domain.js';
+import { payCard } from './payments.js';
 
 const fields = [
   { name: 'name', label: 'Nombre', required: true, placeholder: 'Ej. Dra. Carolina Muñoz' },
@@ -28,7 +29,7 @@ export function editPro(p) {
 }
 
 export function render({ q = '' } = {}) {
-  const list = [...state.professionals].sort((a, b) => (a.specialty || 'zzz').localeCompare(b.specialty || 'zzz') || a.name.localeCompare(b.name));
+  const list = state.professionals.filter((p) => p.kind !== 'contacto').sort((a, b) => (a.specialty || 'zzz').localeCompare(b.specialty || 'zzz') || a.name.localeCompare(b.name));
   return {
     title: 'Profesionales', back: '#/mas',
     fab: canEdit() ? { action: 'pro-new', label: 'Profesional' } : null,
@@ -66,6 +67,8 @@ export function renderDetail({ id }) {
         ${p.email ? html`<div><span>Correo</span><b>${p.email}</b></div>` : ''}
         ${p.notes ? html`<div><span>Notas</span><b class="pre">${p.notes}</b></div>` : ''}
       </div>` : ''}
+      ${r.ther.filter(isPaidTherapy).length ? section('Contratación, visitas y pagos', html`<div class="stack">${r.ther.filter(isPaidTherapy).map((t) => payCard(t))}</div>`) : ''}
+      ${canEdit() && r.ther.length && !r.ther.some(isPaidTherapy) ? html`<p class="muted small">¿Le pagan ustedes? Edita su terapia (${r.ther.map((t) => t.type).join(', ')}) y anota el valor por visita y el ciclo de pago.</p>` : ''}
       ${section('Relacionado', rows.length ? html`<div class="card list">${rows.map((x) => html`<a class="li li-link" href="${x.href}"><span class="li-ic c-${x.c}">${ic(x.ic)}</span><span class="li-main"><b>${x.t}</b><small>${x.s}</small></span>${ic('chev', 'chev')}</a>`)}</div>` : html`<p class="muted pad">Sin registros asociados.</p>`)}
     `,
   };
