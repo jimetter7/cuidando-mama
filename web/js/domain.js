@@ -106,13 +106,18 @@ export function planAnswers(p, date) {
   const ids = new Set(state.therapies.filter((t) => normType(t.type) === normType(p.type)).map((t) => t.id));
   return state.sessions.filter((s) => s.date === date && s.status !== 'programada' && (s.planId === p.id || ids.has(s.therapyId)));
 }
+/** Desde qué hora se pregunta por la terapia de hoy (a medianoche no tiene sentido preguntar por el día que recién empieza). */
+export const askFrom = (p) => { const a = p.askAt || '19:00'; return a < '12:00' ? a : '12:00'; };
 /** Días (de hoy hacia atrás) en que le tocaba terapia y nadie registró nada. */
 export function pendingPlanDays(back = 7) {
   const out = [];
   const t = today();
   for (let i = 0; i <= back; i++) {
     const date = addDays(t, -i);
-    for (const p of state.therapyPlans || []) if (planOn(p, date) && !planAnswers(p, date).length) out.push({ plan: p, date });
+    for (const p of state.therapyPlans || []) {
+      if (i === 0 && nowTime() < askFrom(p)) continue;
+      if (planOn(p, date) && !planAnswers(p, date).length) out.push({ plan: p, date });
+    }
   }
   return out;
 }
@@ -206,7 +211,9 @@ export function calendarEvents(from, to) {
     const th = byId('therapies', s.therapyId);
     if (s.status === 'sinterapia') {
       const p = (state.therapyPlans || []).find((x) => x.id === s.planId);
-      add(s.date, { type: 'ther', title: p?.type || 'Terapia', sub: 'Ese día no le tocaba', href: '#/terapias', tag: ['No le tocaba', ''], off: true });
+      // Si igual hubo una visita de esa especialidad ese día, el "no le tocaba" no se muestra
+      const real = p && state.sessions.some((x) => x.date === s.date && x.status !== 'sinterapia' && x.status !== 'cancelada' && normType(byId('therapies', x.therapyId)?.type) === normType(p.type));
+      if (!real) add(s.date, { type: 'ther', title: p?.type || 'Terapia', sub: 'Anotado: ese día no le tocaba · toca para corregir', href: '#/terapias', action: 'skip-edit', id: s.id, tag: ['No le tocaba', ''], off: true });
       continue;
     }
     add(s.date, {

@@ -1,6 +1,6 @@
 import { html, ic, registerActions, toast, empty, section, confirmSheet, go, phoneLinks, money, openSheet, initials } from '../ui.js';
 import { state, db, canEdit, proName, pro, byId, patientName } from '../store.js';
-import { today, fmt, monthKey, monthLabel, DAYS_SHORT, nowTime, toMin, dayLabel } from '../dates.js';
+import { today, fmt, monthKey, monthLabel, DAYS_SHORT, nowTime, toMin, dayLabel, addDays } from '../dates.js';
 import { formSheet } from '../forms.js';
 import { sessionsOf, therapyOn, SESSION_STATUS, therapyTitle, therapyWho, normType, planOf, planItems, planOn, planSkipId, pendingPlanDays, daysText } from '../domain.js';
 
@@ -46,6 +46,42 @@ const sessionFields = (t) => [
   ...(!t || t.fee ? [{ name: 'paid', label: 'Pagado', type: 'toggle', text: 'Esta sesión ya está pagada', showIf: (v) => v.status === 'realizada' && (t ? true : !!byId('therapies', v.therapyId)?.fee) }] : []),
 ];
 
+/** Si ese día estaba anotado "no le tocaba" para esa especialidad y se registra una visita, se quita el "no le tocaba". */
+async function clearSkip(type, date) {
+  const p = planOf(type);
+  if (!p || !date) return;
+  const id = planSkipId(date, p.id);
+  if (state.sessions.some((x) => x.id === id && x.status === 'sinterapia')) await db.remove('sessions', id);
+}
+
+/** Corregir un "no le tocaba": elegir con quién tuvo terapia, o quitarlo. */
+export function editSkip(id) {
+  const s = byId('sessions', id);
+  if (!s) return;
+  const plan = byId('therapyPlans', s.planId);
+  const type = plan?.type || 'Terapia';
+  const items = plan ? planItems(plan) : [];
+  openSheet({
+    title: `${type} · ${dayLabel(s.date)}`,
+    body: html`<p class="muted">Está anotado que ese día <b>no le tocaba ${type.toLowerCase()}</b>. Si sí tuvo, elige con quién; o quita la anotación para que la app vuelva a preguntar.</p>
+      ${canEdit() ? html`<div class="ask-opts mt">${items.map((t) => html`<button class="opt" data-pick="${t.id}">
+        <span class="avatar sm c-ther">${initials(therapyWho(t) || t.type)}</span><span><b>Sí, con ${therapyWho(t) || t.type}</b></span></button>`)}
+        <button class="opt skip" data-unskip>Quitar "no le tocaba"</button></div>` : ''}`,
+    onMount(el, close) {
+      el.querySelector('[data-unskip]')?.addEventListener('click', async () => {
+        await db.remove('sessions', s.id); await close();
+        toast('Listo, se quitó "no le tocaba"', { undo: () => db.set('sessions', s.id, { planId: s.planId, therapyId: '', date: s.date, status: 'sinterapia' }) });
+      });
+      el.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', async () => {
+        const t = byId('therapies', b.dataset.pick);
+        const slot = therapyOn(t, s.date)[0];
+        await close();
+        newSession(t.id, null, { date: s.date });
+      }));
+    },
+  });
+}
+
 export function newSession(therapyId, s, { date = today() } = {}) {
   const t = therapyId ? byId('therapies', therapyId) : null;
   const slot = t && therapyOn(t, date)[0];
@@ -58,6 +94,7 @@ export function newSession(therapyId, s, { date = today() } = {}) {
       const th = byId('therapies', tid);
       const data = { ...v, therapyId: tid, professionalId: th?.professionalId || '', fee: th?.fee || null };
       if (s) await db.update('sessions', s.id, data); else await db.add('sessions', data);
+      if (data.status !== 'cancelada') await clearSkip(th?.type, data.date);
       toast(s ? 'Visita actualizada' : 'Visita registrada');
     },
     onDelete: s && (async () => {
@@ -114,7 +151,9 @@ export function askCards({ home = false } = {}) {
   const pend = pendingPlanDays(7);
   if (!home) return pend.slice(0, 4).map(askCard);
   // En "Hoy": solo la pregunta de hoy, y un aviso corto por los días anteriores
-  const todays = pend.filter((x) => x.date === today());
+  // De madrugada (antes de las 6) se sigue preguntando por el día anterior, con su fecha a la vista
+  const early = nowTime() < '06:00';
+  const todays = pend.filter((x) => x.date === today() || (early && x.date === addDays(today(), -1)));
   const past = pend.length - todays.length;
   return html`${todays.map(askCard)}${past ? html`<div class="alerts"><a class="alert warn" href="#/terapias">${ic('therapy')}<span><b>${past === 1 ? 'Falta registrar 1 día de terapia' : `Faltan registrar ${past} días de terapia`}</b><small>Toca para indicar con quién tuvo terapia</small></span>${ic('chev', 'chev')}</a></div>` : ''}`;
 }
@@ -244,6 +283,7 @@ registerActions({
       // Si esa visita estaba agendada, se marca como realizada en vez de crear otra
       const sched = state.sessions.find((s) => s.therapyId === t.id && s.date === date && s.status === 'programada');
       let undo;
+      await clearSkip(t.type, date);
       if (sched) {
         await db.update('sessions', sched.id, { status: 'realizada', planId: plan });
         undo = () => db.update('sessions', sched.id, { status: 'programada' });
@@ -263,6 +303,7 @@ registerActions({
       toast(date === today() ? 'Anotado: hoy no le tocaba' : 'Anotado', { undo: () => db.remove('sessions', id) });
     } catch (e) { toast('No se pudo guardar', { kind: 'error' }); }
   },
+  'skip-edit': (el) => editSkip(el.dataset.id),
   'ther-edit': (el) => editTherapy(byId('therapies', el.dataset.id)),
   'session-new': (el) => {
     if (el.dataset.id) return newSession(el.dataset.id);

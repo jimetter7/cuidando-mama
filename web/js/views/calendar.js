@@ -2,7 +2,7 @@
 import { html, ic, registerActions, openSheet, section, empty } from '../ui.js';
 import { state, db, canEdit, onChange, firstName } from '../store.js';
 import { today, addDays, weekday, dayLabel, monthLabel, nowTime, DAYS_SHORT } from '../dates.js';
-import { calendarEvents, dayEvents, doseSlots, TYPES } from '../domain.js';
+import { calendarEvents, dayEvents, doseSlots, TYPES, askFrom } from '../domain.js';
 import { dosesCard } from './home.js';
 import { askCard, newSession, editTherapy } from './therapies.js';
 import { LOG_TYPES, valueText, quickLog } from './log.js';
@@ -68,17 +68,18 @@ const oldDoses = new Map(); // fecha → registros de dosis traídos aparte (dí
 
 function evRow(e) {
   const t = TYPES[e.type];
-  return html`<a class="tl-item c-${t.color} ${e.off ? 'off' : ''}" href="${e.href}">
+  const open = e.action ? html`<button class="tl-item c-${t.color} ${e.off ? 'off' : ''}" data-action="${e.action}" data-id="${e.id}">` : html`<a class="tl-item c-${t.color} ${e.off ? 'off' : ''}" href="${e.href}">`;
+  return html`${open}
     <span class="tl-ic">${ic(e.icon || t.icon)}</span>
     <span class="tl-main"><b>${e.title}</b>${e.sub ? html`<small>${e.sub}</small>` : ''}</span>
     <span class="tl-time">${e.time ? html`${e.time}${e.end ? html`<small>${e.end}</small>` : ''}` : ''}${e.tag ? html`<span class="tag ${e.tag[1]}">${e.tag[0]}</span>` : e.time ? '' : html`<small>${t.label}</small>`}</span>
-  </a>`;
+  ${e.action ? html`</button>` : html`</a>`}`;
 }
 
 function daySummary(date) {
   const t = today();
   const evs = dayEvents(date);
-  const asks = canEdit() ? evs.filter((e) => e.plan && date <= t) : [];
+  const asks = canEdit() ? evs.filter((e) => e.plan && (date < t || (date === t && nowTime() >= askFrom(e.plan)))) : [];
   const rest = evs.filter((e) => !asks.includes(e));
   const logs = logsOn(date);
   const slots = doseSlots(date);

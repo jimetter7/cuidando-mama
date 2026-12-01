@@ -304,6 +304,7 @@ h4 { font-size: 15px; }
 .tl-day { margin: 10px 4px 0; font-weight: 800; font-size: 15px; }
 .tl-day:first-child { margin-top: 0; }
 .tl-item { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); position: relative; overflow: hidden; }
+button.tl-item { width: 100%; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .tl-item::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--c); }
 .tl-ic { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--cs); color: var(--c); flex: none; }
 .tl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
