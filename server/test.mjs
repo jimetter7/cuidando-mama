@@ -102,6 +102,8 @@ assert.ok(rk(at('2026-11-30', '10:05')).includes('rem:r1:2026-11-29:late'));   /
 assert.ok(!rk(at('2026-11-27', '09:05')).some((k) => k.startsWith('rem:r3')));  // los hechos no avisan
 const lic = computeReminders(rems, at('2026-11-26', '10:05'), TZ).find((r) => r.key === 'rem:r1:2026-11-29:3');
 assert.equal(lic.title, '📄 La licencia termina en 3 días');
+const quiet = { ...base, reminders: [{ ...rems.reminders[0], remind: false }] };   // licencia sin aviso
+assert.equal(computeReminders(quiet, at('2026-11-26', '10:05'), TZ).filter((r) => r.key.startsWith('rem:')).length, 0);
 const re = reminderEvents(rems.reminders, ctx);
 assert.deepEqual(re.rem_r1.start, { date: '2026-11-20' });
 assert.deepEqual(re.rem_r1.end, { date: '2026-11-30' });

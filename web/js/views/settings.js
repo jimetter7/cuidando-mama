@@ -1,6 +1,8 @@
 import { html, ic, registerActions, toast, section, confirmSheet, openSheet, closeTop, go } from '../ui.js';
 import { today, fmt, toStr } from '../dates.js';
-import { state, db, isAdmin, patientName } from '../store.js';
+import { state, db, isAdmin, patientName, patientPhoto } from '../store.js';
+import { THEMES, MODES, readTheme, saveTheme } from '../theme.js';
+import { patientAvatar } from './home.js';
 import { formSheet } from '../forms.js';
 import { pushSupport, permission, enablePush, disablePush, pushEnabledHere, testPush, isIOS, isStandalone } from '../push.js';
 
@@ -33,6 +35,44 @@ function calCatsBlock() {
     <p class="muted small">${admin ? 'Vale para todos. Los cambios llegan al calendario en unos 15 minutos.' : 'Solo quien administra la app puede cambiar esto.'}</p>`;
 }
 
+// ---------- Apariencia ----------
+function themeBlock() {
+  const t = readTheme();
+  return html`<div class="card">
+    <div class="themes">${Object.entries(THEMES).map(([k, th]) => html`<button class="theme-sw ${t.theme === k ? 'on' : ''}" data-theme-pick="${k}" aria-pressed="${t.theme === k}">
+      <span class="sw" style="background:linear-gradient(135deg, ${th.sw[0]} 0 50%, ${th.sw[1]} 50% 100%)">${th.emoji}</span><small>${th.label}</small></button>`)}</div>
+    <div class="chips mt">${Object.entries(MODES).map(([k, l]) => html`<button class="chip ${t.mode === k ? 'on' : ''}" data-mode-pick="${k}">${l}</button>`)}</div>
+    <p class="muted small mt">Cada persona elige su tema. "Automático" sigue el modo claro u oscuro del celular.</p>
+  </div>`;
+}
+async function pickTheme(next) {
+  saveTheme(next);
+  window.dispatchEvent(new Event('rerender'));
+  try { await db.set('users', state.user.uid, { prefs: { ...(state.me?.prefs || {}), theme: next.theme, mode: next.mode } }, { merge: true }); } catch { /* queda en este dispositivo */ }
+}
+document.addEventListener('click', (e) => {
+  const th = e.target.closest('[data-theme-pick]');
+  if (th) return pickTheme({ ...readTheme(), theme: th.dataset.themePick });
+  const md = e.target.closest('[data-mode-pick]');
+  if (md) return pickTheme({ ...readTheme(), mode: md.dataset.modePick });
+});
+
+// ---------- Foto de la paciente: se achica a 320×320 y se guarda en la configuración (solo la ven los miembros) ----------
+function resizePhoto(file, size = 320) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas'); c.width = c.height = size;
+      const side = Math.min(img.width, img.height);
+      c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
+      URL.revokeObjectURL(img.src);
+      res(c.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = () => rej(new Error('No se pudo leer la imagen'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
 let installEvt = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; window.dispatchEvent(new Event('installable')); });
 export const canInstall = () => !!installEvt;
@@ -49,6 +89,7 @@ export function render() {
   return {
     title: 'Ajustes', back: '#/mas',
     body: html`
+      ${section('Apariencia', themeBlock())}
       ${section('Notificaciones en este dispositivo', html`<div class="card">
         ${!sup.ok ? html`<div class="callout warn">${ic('alert')} <p>${sup.why}</p></div>`
           : pushOn ? html`<p class="row">${ic('checkCircle', 'ok-ic')} <b>Activadas en este dispositivo</b></p>
@@ -78,7 +119,13 @@ export function render() {
           : canInstall() ? html`<button class="btn primary block" data-action="install">${ic('download')} Instalar en este dispositivo</button>`
           : html`<p class="muted">En Chrome (Android): menú ⋮ → <b>"Instalar app"</b> o "Agregar a la pantalla principal".</p>`}
       </div>`)}
-      ${isAdmin() ? section('Paciente', html`<div class="card li li-link" role="button" data-action="patient-edit"><span class="li-main"><b>${patientName()}</b><small>Nombre que se muestra en la app y el calendario</small></span>${ic('edit')}</div>`) : ''}
+      ${isAdmin() ? section('Paciente', html`<div class="card">
+        <div class="pt-row">${patientAvatar(72)}<div class="li-main"><b>${patientName()}</b><small>${state.appConfig.patientFullName ? state.appConfig.patientFullName + ' · ' : ''}así se muestra en la app y el calendario</small></div></div>
+        <div class="row-wrap mt">
+          <button class="btn soft" data-action="patient-edit">${ic('edit')} Nombre</button>
+          <label class="btn soft file-btn">${ic('camera')} ${patientPhoto() ? 'Cambiar foto' : 'Poner foto'}<input type="file" accept="image/*" data-patient-photo hidden /></label>
+          ${patientPhoto() ? html`<button class="btn ghost" data-action="patient-photo-del">Quitar foto</button>` : ''}
+        </div></div>`) : ''}
       ${isAdmin() ? dataSection() : ''}
       ${section('Historial', html`<a class="card li li-link" href="#/historial"><span class="li-ic">${ic('clock')}</span><span class="li-main"><b>Historial de cambios</b><small>Lo que se hizo en los últimos 3 días, para deshacer algo que se apretó sin querer</small></span>${ic('chev', 'chev')}</a>`)}
       ${section('Cuenta', html`<div class="card list">
@@ -100,10 +147,17 @@ registerActions({
   'push-test': () => testPush().catch((e) => toast(e.message, { kind: 'error' })),
   async install() { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; window.dispatchEvent(new Event('rerender')); },
   'patient-edit': () => formSheet({
-    title: 'Paciente', fields: [{ name: 'patientName', label: 'Cómo la llamamos en la app', required: true, placeholder: 'Ej. Mamá, Mami, Rosa' }],
-    values: { patientName: patientName() },
+    title: 'Paciente', fields: [
+      { name: 'patientName', label: 'Cómo le decimos', required: true, placeholder: 'Ej. Orly, Mamá, Mami' },
+      { name: 'patientFullName', label: 'Su nombre (opcional)', placeholder: 'Ej. Orlanda' },
+    ],
+    values: { patientName: patientName(), patientFullName: state.appConfig.patientFullName || '' },
     async onSave(v) { await db.set('config', 'app', v, { merge: true }); toast('Guardado'); },
   }),
+  async 'patient-photo-del'() {
+    if (!(await confirmSheet({ title: 'Quitar foto', message: `Se quita la foto de ${patientName()} de la app.`, ok: 'Quitar' }))) return;
+    await db.set('config', 'app', { patientPhoto: '' }, { merge: true }); toast('Foto quitada');
+  },
   async logout() {
     if (!(await confirmSheet({ title: 'Cerrar sesión', message: 'Dejarás de recibir avisos en este dispositivo hasta que vuelvas a ingresar.', ok: 'Cerrar sesión' }))) return;
     await disablePush();
@@ -149,7 +203,7 @@ async function exportBackup() {
   const data = {};
   let count = 0;
   for (const col of [...Object.keys(DATA_COLS), 'members']) { data[col] = await b.getAll(col); count += data[col].length; }
-  data.config = [{ id: 'app', patientName: state.appConfig.patientName || '' }];
+  data.config = [{ id: 'app', patientName: state.appConfig.patientName || '', patientFullName: state.appConfig.patientFullName || '', patientPhoto: state.appConfig.patientPhoto || '' }];
   const json = JSON.stringify({ app: 'cuidando-mama', version: 1, exportedAt: new Date().toISOString(), data });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
@@ -187,8 +241,9 @@ async function restoreBackup(file) {
       if (docs.length) await state.backend.bulkSet(col, docs, (k) => pg.step(`Cargando ${DATA_COLS[col] || 'usuarios'}…`, (n + k) / (total || 1)));
       n += docs.length;
     }
-    const name = j.data.config?.find?.((c) => c.id === 'app')?.patientName;
-    if (name) await db.set('config', 'app', { patientName: String(name) }, { merge: true });
+    const ac = j.data.config?.find?.((c) => c.id === 'app') || {};
+    const keep = Object.fromEntries(['patientName', 'patientFullName', 'patientPhoto'].filter((k) => typeof ac[k] === 'string' && ac[k]).map((k) => [k, ac[k]]));
+    if (Object.keys(keep).length) await db.set('config', 'app', keep, { merge: true });
     await pg.done();
     toast(`Copia restaurada: ${total} registros`);
   } catch (e) {
@@ -268,4 +323,12 @@ document.addEventListener('change', async (e) => {
   const prefs = { ...(state.me?.prefs || {}), [k]: e.target.checked };
   try { await db.set('users', state.user.uid, { prefs }, { merge: true }); toast('Preferencia guardada'); }
   catch { toast('No se pudo guardar', { kind: 'error' }); }
+});
+
+document.addEventListener('change', async (e) => {
+  if (!e.target.matches('[data-patient-photo]')) return;
+  const f = e.target.files?.[0]; e.target.value = '';
+  if (!f) return;
+  try { await db.set('config', 'app', { patientPhoto: await resizePhoto(f) }, { merge: true }); toast(`¡Lista la foto de ${patientName()}! 📸`); }
+  catch (err) { console.error(err); toast('No se pudo guardar la foto', { kind: 'error' }); }
 });

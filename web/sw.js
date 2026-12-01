@@ -1,11 +1,11 @@
 /* Service worker: funciona sin conexión y muestra las notificaciones push. */
-const VERSION = 'v6';
+const VERSION = 'v7';
 const CACHE = `mama-${VERSION}`;
 const SHELL = [
   './', './index.html', './config.js', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/ui.js', './js/icons.js', './js/dates.js', './js/store.js',
   './js/backend-local.js', './js/backend-firebase.js', './js/demo.js', './js/forms.js',
-  './js/domain.js', './js/attachments.js', './js/push.js', './js/charts.js',
+  './js/domain.js', './js/attachments.js', './js/push.js', './js/charts.js', './js/theme.js',
   './js/views/home.js', './js/views/meds.js', './js/views/citas.js', './js/views/therapies.js',
   './js/views/more.js', './js/views/log.js', './js/views/pros.js', './js/views/emergency.js',
   './js/views/users.js', './js/views/settings.js', './js/views/reminders.js', './js/views/calendar.js', './js/views/history.js',

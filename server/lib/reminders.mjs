@@ -155,6 +155,7 @@ export function computeReminders(data, now, tz) {
     const em = REM_EMOJI[r.type] || '🔔';
     const name = r.title || REM_LABEL[r.type] || 'Recordatorio';
     const lic = r.type === 'licencia';
+    if (lic && r.remind === false) continue; // licencia sin aviso (solo se muestra en la app)
     const url = `./#/recordatorio/${r.id}`;
     const who = r.assignedTo ? (data.members || []).find((m) => m.id === r.assignedTo)?.name || '' : '';
     const extra = [who && `Se encarga: ${who}`, r.notes].filter(Boolean).join('\n');

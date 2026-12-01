@@ -29,6 +29,29 @@ document.addEventListener('click', (ev) => {
   if (fn) { ev.preventDefault(); fn(el, ev); }
 });
 
+// ---------- Mantener apretado (long press) ----------
+// onLongPress(selector, fn): al mantener el dedo ~0,5 s sobre un elemento que calce, llama fn(el)
+// y se anula el toque normal que vendría después.
+const lpHandlers = [];
+export function onLongPress(selector, fn) { lpHandlers.push([selector, fn]); }
+let lp = null, lpFired = false;
+const lpCancel = () => { if (lp) { clearTimeout(lp.t); lp = null; } };
+document.addEventListener('pointerdown', (e) => {
+  lpFired = false; lpCancel();
+  if (e.button > 0) return;
+  const h = lpHandlers.find(([s]) => e.target.closest(s));
+  if (!h) return;
+  const el = e.target.closest(h[0]);
+  el.classList.add('pressing');
+  lp = { x: e.clientX, y: e.clientY, el, t: setTimeout(() => { el.classList.remove('pressing'); lp = null; lpFired = true; if (navigator.vibrate) navigator.vibrate(25); h[1](el); }, 480) };
+});
+const lpEnd = () => { lp?.el.classList.remove('pressing'); lpCancel(); };
+document.addEventListener('pointerup', lpEnd);
+document.addEventListener('pointercancel', lpEnd);
+document.addEventListener('pointermove', (e) => { if (lp && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10) lpEnd(); });
+document.addEventListener('click', (e) => { if (lpFired) { lpFired = false; e.stopPropagation(); e.preventDefault(); } }, true);
+document.addEventListener('contextmenu', (e) => { if (lpHandlers.some(([s]) => e.target.closest(s))) e.preventDefault(); });
+
 export const go = (hash) => { if (location.hash !== hash) location.hash = hash; };
 
 // ---------- Avisos breves ----------

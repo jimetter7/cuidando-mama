@@ -1,6 +1,7 @@
 // Punto de entrada: ingreso, rutas y marco de la app.
 import { html, ic, esc, toast, closeAllSheets, registerActions } from './ui.js';
-import { state, startSync, onChange, patientName } from './store.js';
+import { state, startSync, onChange, patientName, patientPhoto } from './store.js';
+import { syncTheme } from './theme.js';
 import { localBackend } from './backend-local.js';
 import { seedDemo } from './demo.js';
 import { refreshPushToken } from './push.js';
@@ -71,7 +72,7 @@ function render() {
   app.innerHTML = html`
     <div class="shell">
       <nav class="tabbar" aria-label="Secciones">
-        <div class="rail-brand"><span class="brand-mark">${ic('heart')}</span><b>${patientName()}</b></div>
+        <div class="rail-brand">${patientPhoto() ? home.patientAvatar(38, { cls: 'brand-photo' }) : html`<span class="brand-mark">${ic('heart')}</span>`}<b>${patientName()}</b></div>
         ${TABS.map(([k, i, l]) => html`<a href="#/${k}" class="${tab === k ? 'on' : ''}" aria-current="${tab === k ? 'page' : 'false'}">${ic(i)}<span>${l}</span></a>`)}
       </nav>
       <main class="main ${view.wide ? 'wide' : ''}">
@@ -91,7 +92,7 @@ function render() {
 window.addEventListener('hashchange', () => { closeAllSheets(); render(); });
 window.addEventListener('rerender', render);
 window.addEventListener('installable', render);
-onChange(() => { updateRole(); render(); });
+onChange(() => { updateRole(); syncTheme(state.me?.prefs); render(); });
 // Al volver a la app (p.ej. al día siguiente) se refresca "hoy"
 document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
 setInterval(render, 5 * 60e3);

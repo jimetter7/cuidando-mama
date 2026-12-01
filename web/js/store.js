@@ -82,6 +82,7 @@ export const db = {
 
 // ---------- Lecturas útiles ----------
 export const patientName = () => state.appConfig.patientName || self.APP_CONFIG?.patientName || 'Mamá';
+export const patientPhoto = () => state.appConfig.patientPhoto || '';
 export const pro = (id) => state.professionals.find((p) => p.id === id);
 export const proName = (id) => pro(id)?.name || '';
 export const byId = (col, id) => state[col].find((x) => x.id === id);

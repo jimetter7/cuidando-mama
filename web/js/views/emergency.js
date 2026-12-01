@@ -1,5 +1,6 @@
 import { html, ic, registerActions, toast, empty } from '../ui.js';
-import { state, db, canEdit, patientName, proName } from '../store.js';
+import { state, db, canEdit, patientName, patientPhoto, proName } from '../store.js';
+import { patientAvatar } from './home.js';
 import { fmt, age } from '../dates.js';
 import { formSheet } from '../forms.js';
 import { activeMeds } from '../domain.js';
@@ -33,7 +34,7 @@ export function render() {
       ${!has ? html`<div class="card">${empty('idcard', 'Completa la ficha', 'Con esto a mano, en urgencias o con un médico nuevo tienes todo lo importante en una sola pantalla. También se puede imprimir.', canEdit() ? html`<button class="btn primary" data-action="emg-edit">${ic('edit')} Completar ficha</button>` : '')}</div>` : ''}
       <article class="emg printable">
         <header class="emg-head">
-          <div class="emg-badge">${ic('heart')}</div>
+          ${patientPhoto() ? patientAvatar(60, { cls: 'emg-photo' }) : html`<div class="emg-badge">${ic('heart')}</div>`}
           <div><h1>${e.fullName || patientName()}</h1>
           <p>${[e.rut, a != null ? `${a} años` : '', e.birthDate ? `nac. ${fmt(e.birthDate, { weekday: false, year: true })}` : ''].filter(Boolean).join(' · ')}</p></div>
           ${e.bloodType ? html`<div class="blood"><small>Sangre</small><b>${e.bloodType}</b></div>` : ''}

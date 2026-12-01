@@ -1,18 +1,18 @@
-import { html, ic, registerActions, toast, empty, section } from '../ui.js';
-import { state, db, canEdit, patientName, firstName } from '../store.js';
+import { html, ic, registerActions, toast, empty, section, openSheet, onLongPress, go, initials } from '../ui.js';
+import { state, db, canEdit, patientName, patientPhoto, firstName } from '../store.js';
 import { today, fmt, dayLabel, nowTime, toMin, greeting } from '../dates.js';
-import { doseSlots, doseLog, doseId, doseProgress, upcoming, alerts, TYPES, activeLicenses, pendingReminders, remStatus } from '../domain.js';
+import { doseSlots, doseLog, doseId, doseProgress, upcoming, alerts, TYPES, activeLicenses } from '../domain.js';
 import { quickLog, LOG_TYPES } from './log.js';
-import { remRow } from './reminders.js';
-import { openSheet } from '../ui.js';
+import { pendingReminders, remStatus } from '../domain.js';
 
-// ---------- Accesos rápidos de "Hoy" (cada persona elige los suyos) ----------
+// ---------- Herramientas de "Hoy": 4 fijas (cada persona elige) + el botón "+" con todas ----------
 export const QUICK = {
   presion: { label: 'Presión', icon: 'activity', action: 'quick-bp' },
   session: { label: 'Visita terapia', icon: 'therapy', action: 'quick-session' },
   appt: { label: 'Control', icon: 'steth', action: 'quick-appt' },
   rem: { label: 'Recordar', icon: 'bell', action: 'rem-new' },
   nota: { label: 'Nota', icon: 'book', action: 'quick-note' },
+  licencia: { label: 'Licencia', icon: 'doc', action: 'lic-tool' },
   recordatorios: { label: 'Recordatorios', icon: 'list', href: '#/recordatorios' },
   calendario: { label: 'Calendario', icon: 'calendar', href: '#/citas' },
   glucosa: { label: 'Glucosa', emoji: LOG_TYPES.glucosa.emoji, log: 'glucosa' },
@@ -28,62 +28,122 @@ export const QUICK = {
   ficha: { label: 'Ficha urgencia', icon: 'idcard', href: '#/ficha' },
   profesionales: { label: 'Profesionales', icon: 'users', href: '#/profesionales' },
 };
-const QUICK_DEFAULT = ['presion', 'session', 'appt', 'rem', 'nota'];
-const QUICK_MAX = 8;
-const myQuick = () => (state.me?.prefs?.quick || QUICK_DEFAULT).filter((k) => QUICK[k]);
+const QUICK_DEFAULT = ['presion', 'session', 'appt', 'rem'];
+const PINS = 4;
+const usable = (k) => QUICK[k] && (canEdit() || QUICK[k].href);
+const myPins = () => (state.me?.prefs?.quick || QUICK_DEFAULT).filter(usable).slice(0, PINS);
+const qInner = (q) => html`${q.emoji ? html`<span class="q-emoji">${q.emoji}</span>` : ic(q.icon)}<span>${q.label}</span>`;
 
 function quickButton(k) {
   const q = QUICK[k];
-  const inner = html`${q.emoji ? html`<span class="q-emoji">${q.emoji}</span>` : ic(q.icon)}<span>${q.label}</span>`;
-  if (q.href) return html`<a href="${q.href}">${inner}</a>`;
-  if (q.log) return html`<button data-action="quick-log" data-type="${q.log}">${inner}</button>`;
-  return html`<button data-action="${q.action}">${inner}</button>`;
+  if (q.href) return html`<a href="${q.href}" data-k="${k}">${qInner(q)}</a>`;
+  if (q.log) return html`<button data-action="quick-log" data-type="${q.log}" data-k="${k}">${qInner(q)}</button>`;
+  return html`<button data-action="${q.action}" data-k="${k}">${qInner(q)}</button>`;
+}
+function quickBar() {
+  const pins = myPins();
+  const holes = Array.from({ length: PINS - pins.length }, () => html`<button class="q-hole" data-action="quick-more" aria-label="Elegir herramienta">${ic('plus')}</button>`);
+  return html`<div class="quick">${pins.map(quickButton)}${holes}<button class="q-more" data-action="quick-more" aria-label="Más herramientas">${ic('plus')}<span>Más</span></button></div>`;
 }
 
-function editQuick() {
-  let sel = myQuick();
-  const body = () => html`<p class="muted">Elige hasta ${QUICK_MAX} accesos para la pantalla Hoy. Aparecen en el orden en que los marques.</p>
-    <div class="quick-pick">${Object.entries(QUICK).map(([k, q]) => html`<button class="qp ${sel.includes(k) ? 'on' : ''}" data-k="${k}">
-      ${q.emoji ? html`<span class="q-emoji">${q.emoji}</span>` : ic(q.icon)}<span>${q.label}</span>${sel.includes(k) ? html`<i>${sel.indexOf(k) + 1}</i>` : ''}</button>`)}</div>`;
+/** Ejecuta una herramienta como si se hubiera tocado su botón. */
+function runQuick(k) {
+  const q = QUICK[k];
+  if (q.href) return go(q.href);
+  if (q.log) return quickLog(q.log);
+  const b = document.createElement('button');
+  b.dataset.action = q.action; b.hidden = true;
+  document.body.append(b); b.click(); b.remove();
+}
+
+async function savePins(pins) {
+  try { await db.set('users', state.user.uid, { prefs: { ...(state.me?.prefs || {}), quick: pins } }, { merge: true }); }
+  catch { toast('No se pudo guardar', { kind: 'error' }); }
+}
+
+let sheetCtl = null; // hoja de herramientas abierta
+function quickMore() {
+  let pins = myPins();
+  let replacing = null; // herramienta que espera a qué fija reemplazar
+  const all = Object.keys(QUICK).filter(usable);
+  const tile = (k, extra = '') => html`<button class="qp ${extra}" data-qt="${k}">${qInner(QUICK[k])}</button>`;
+  const body = () => html`
+    <p class="muted small">${replacing ? html`Toca cuál de las fijas quieres cambiar por <b>${QUICK[replacing].label}</b>.` : html`Toca una herramienta para usarla. <b>Mantén apretado</b> el ícono para dejarla fija en Hoy (caben ${PINS}), o para sacarla de las fijas.`}</p>
+    <h4 class="qp-h">Fijas en Hoy</h4>
+    <div class="quick-pick pins ${replacing ? 'replacing' : ''}">${pins.map((k) => tile(k, 'on'))}${Array.from({ length: PINS - pins.length }, () => html`<span class="qp hole">Libre</span>`)}</div>
+    <h4 class="qp-h">Todas las herramientas</h4>
+    <div class="quick-pick">${all.filter((k) => !pins.includes(k)).map((k) => tile(k, replacing === k ? 'sel' : ''))}</div>`;
   openSheet({
-    title: 'Accesos de Hoy', body: body(),
-    footer: html`<button class="btn ghost" data-reset>Volver a los de siempre</button><button class="btn primary" data-save>Guardar</button>`,
+    title: 'Herramientas', body: body(),
     onMount(el, close) {
       const paint = () => { el.querySelector('.sheet-body').innerHTML = body().s; };
-      el.querySelector('.sheet-body').addEventListener('click', (e) => {
-        const b = e.target.closest('[data-k]'); if (!b) return;
-        const k = b.dataset.k;
-        if (sel.includes(k)) sel = sel.filter((x) => x !== k);
-        else if (sel.length >= QUICK_MAX) return toast(`Máximo ${QUICK_MAX} accesos`);
-        else sel = [...sel, k];
-        paint();
-      });
-      el.querySelector('[data-reset]').onclick = () => { sel = [...QUICK_DEFAULT]; paint(); };
-      el.querySelector('[data-save]').onclick = async () => {
-        try { await db.set('users', state.user.uid, { prefs: { ...(state.me?.prefs || {}), quick: sel } }, { merge: true }); toast('Accesos guardados'); close(); }
-        catch { toast('No se pudo guardar', { kind: 'error' }); }
+      const set = (next, msg) => { pins = next; replacing = null; paint(); savePins(pins); if (msg) toast(msg); };
+      sheetCtl = {
+        longPress(k) {
+          if (pins.includes(k)) return set(pins.filter((x) => x !== k), `${QUICK[k].label} ya no está fija`);
+          if (pins.length < PINS) return set([...pins, k], `${QUICK[k].label} quedó fija en Hoy`);
+          replacing = k; paint();
+        },
       };
+      el.querySelector('.sheet-body').addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-qt]');
+        if (!b) { if (replacing) { replacing = null; paint(); } return; }
+        const k = b.dataset.qt;
+        if (replacing) {
+          if (pins.includes(k)) return set(pins.map((x) => (x === k ? replacing : x)), `${QUICK[replacing].label} quedó fija en lugar de ${QUICK[k].label}`);
+          replacing = null; return paint();
+        }
+        await close(); runQuick(k);
+      });
     },
+    onClose() { sheetCtl = null; },
   });
 }
+onLongPress('[data-qt]', (el) => sheetCtl?.longPress(el.dataset.qt));
+onLongPress('.quick [data-k], .quick .q-hole', () => { if (!sheetCtl) quickMore(); });
 
-// ---------- Licencia en curso: qué día vamos ----------
-function licenseCards() {
-  return activeLicenses().map(({ r, day, total, left, end }) => html`<a class="card lic c-rem" href="#/recordatorio/${r.id}">
-    <div class="lic-head"><span class="li-ic">${ic('doc')}</span>
-      <div class="li-main"><b>${r.title || 'Licencia médica'}</b><small>Termina el ${fmt(end, { long: true })}</small></div>
-      <div class="lic-day"><b>Día ${day}</b><small>de ${total}</small></div></div>
-    <div class="lic-bar"><i style="width:${Math.round((day / total) * 100)}%"></i></div>
-    <p class="small ${left <= 2 ? 'warn-txt' : 'muted'}">${left === 0 ? 'Hoy es el último día' : left === 1 ? 'Queda 1 día (mañana es el último)' : `Quedan ${left} días`}${left <= 3 && !r.done ? ' · ¿hay que renovarla?' : ''}</p>
-  </a>`);
+// ---------- Licencia en curso: "(día 3 de 30 de licencia médica)" junto a la fecha ----------
+function licText() {
+  return activeLicenses().filter(({ r }) => r.showHome !== false).map(({ r, day, total, left }) =>
+    html` <a class="lic-inline ${left <= 3 ? 'warn' : ''}" href="#/recordatorio/${r.id}">(día ${day} de ${total} de licencia médica${left === 0 ? ' · último día' : ''})</a>`);
 }
 
-// ---------- Para recordar ----------
-function remindersCard() {
-  const list = pendingReminders();
-  const top = list.slice(0, 4);
-  return section('Para recordar', top.length ? html`<div class="card list">${top.map(remRow)}</div>` : html`<div class="card"><p class="muted">No hay nada pendiente por recordar 🎉</p></div>`,
-    html`<a class="link" href="#/recordatorios">${list.length > top.length ? `Ver todos (${list.length})` : 'Ver todos'}</a>`);
+// ---------- La paciente: foto y cariño ----------
+/** Foto redonda de la paciente (o su inicial si no hay foto). */
+export function patientAvatar(size = 64, { tap = false, cls = '' } = {}) {
+  const photo = patientPhoto();
+  const inner = photo ? html`<img src="${photo}" alt="${patientName()}" />` : html`<span>${initials(patientName())}</span>`;
+  const style = `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.42)}px`;
+  return tap ? html`<button class="pt-photo ${cls}" style="${style}" data-action="pt-love" aria-label="Un cariño para ${patientName()}">${inner}</button>`
+    : html`<span class="pt-photo ${cls}" style="${style}">${inner}</span>`;
+}
+const CARINO = [
+  (n) => `Team ${n} en acción 💪`,
+  (n) => `${n} agradece cada cuidadito 💜`,
+  (n) => `Pasito a pasito, ${n} avanza 🌱`,
+  (n) => `Hoy también es buen día para hacer reír a ${n} 😄`,
+  (n) => `${n} + ustedes = el mejor equipo 🫶`,
+  (n) => `Un abrazo de ${n} para quien la cuida hoy 🤗`,
+  (n) => `Con paciencia y cariño, ${n} sigue adelante ✨`,
+  (n) => `¿Ya le dijeron a ${n} lo linda que está hoy? 🌸`,
+  (n) => `Modo ${n}: activado 🔋`,
+  (n) => `${n} es la jefa, nosotros solo ayudamos 👑`,
+];
+const dayIndex = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5);
+const carino = () => CARINO[dayIndex() % CARINO.length](patientName());
+function hearts(from) {
+  const r = from.getBoundingClientRect();
+  for (let i = 0; i < 10; i++) {
+    const h = document.createElement('span');
+    h.className = 'heart-fly';
+    h.textContent = ['💜', '❤️', '💖', '🌸', '✨'][i % 5];
+    h.style.left = `${r.left + r.width / 2}px`; h.style.top = `${r.top + r.height / 2}px`;
+    h.style.setProperty('--dx', `${Math.round((Math.random() - 0.5) * 160)}px`);
+    h.style.setProperty('--dy', `${-80 - Math.round(Math.random() * 110)}px`);
+    h.style.animationDelay = `${i * 40}ms`;
+    document.body.append(h);
+    setTimeout(() => h.remove(), 1600);
+  }
 }
 import { newSession, askCards } from './therapies.js';
 import { editAppointment } from './citas.js';
@@ -109,7 +169,7 @@ export function dosesCard(date = today(), { logs } = {}) {
   return html`<div class="card doses">
     <div class="doses-head">
       ${ring(done, total)}
-      <div><h3>${done === total ? (isToday ? '¡Todo al día!' : 'Todas las dosis marcadas') : isToday ? 'Remedios de hoy' : 'Remedios de ese día'}</h3>
+      <div><h3>${done === total ? (isToday ? `¡${patientName()} tiene todo al día! 🎉` : 'Todas las dosis marcadas') : isToday ? 'Remedios de hoy' : 'Remedios de ese día'}</h3>
       <p class="muted">${done === total ? (isToday ? 'Todas las dosis marcadas.' : `Se marcaron las ${total} dosis.`) : isToday ? `Faltan ${total - done} dosis por marcar.` : `Quedaron ${total - done} de ${total} dosis sin marcar.`}</p></div>
     </div>
     ${slots.map((s) => {
@@ -148,23 +208,23 @@ export function timeline(items, { showDay = true } = {}) {
 export function render() {
   const al = alerts();
   const name = firstName(state.user?.name) || '';
-  const quick = myQuick().filter((k) => canEdit() || QUICK[k].href);
   const remCount = pendingReminders().filter((r) => ['late', 'soon'].includes(remStatus(r).key)).length;
   return {
     title: 'Hoy', root: true,
     actions: html`<a class="icon-btn badge-btn" href="#/recordatorios" aria-label="Recordatorios${remCount ? `, ${remCount} pendientes pronto` : ''}">${ic('bell')}${remCount ? html`<span class="badge">${remCount}</span>` : ''}</a>`,
     body: html`
       <div class="hello">
-        <p class="muted">${fmt(today(), { long: true })}</p>
-        <h1>${greeting()}${name ? `, ${name}` : ''}</h1>
-        <p class="lead">Así va el cuidado de <b>${patientName()}</b> hoy.</p>
+        <p class="muted hello-date">${fmt(today(), { long: true })}${licText()}</p>
+        <div class="hello-row">
+          <div class="grow"><h1>${greeting()}${name ? `, ${name}` : ''}</h1>
+          <p class="lead">Así va el cuidado de <b>${patientName()}</b> hoy.</p>
+          <p class="carino">${carino()}</p></div>
+          ${patientAvatar(76, { tap: true, cls: 'hello-photo' })}
+        </div>
       </div>
-      ${licenseCards()}
+      ${quickBar()}
       ${al.length ? html`<div class="alerts">${al.map((a) => html`<a class="alert ${a.level}" href="${a.href}">${ic(a.icon)}<span><b>${a.title}</b><small>${a.text}</small></span>${ic('chev', 'chev')}</a>`)}</div>` : ''}
       ${askCards({ home: true })}
-      <div class="quick" style="grid-template-columns:repeat(${quick.length <= 5 ? Math.max(quick.length, 1) : quick.length === 6 ? 3 : 4}, 1fr)">${quick.map(quickButton)}</div>
-      <div class="quick-edit"><button class="link-btn" data-action="quick-edit">${ic('edit')} Cambiar accesos</button></div>
-      ${remindersCard()}
       ${section('Remedios', dosesCard())}
       ${(() => { const up = upcoming(today(), 7); return section('Próximos 7 días', html`${timeline(up.slice(0, 10))}${up.length > 10 ? html`<p class="muted small center mt">y ${up.length - 10} más esta semana</p>` : ''}`, html`<a class="link" href="#/citas">Ver agenda</a>`); })()}
     `,
@@ -189,7 +249,12 @@ registerActions({
   'quick-bp': () => quickLog('presion'),
   'quick-note': () => quickLog('nota'),
   'quick-log': (el) => quickLog(el.dataset.type),
-  'quick-edit': () => editQuick(),
+  'quick-more': () => quickMore(),
+  'pt-love'(el) {
+    hearts(el);
+    if (navigator.vibrate) navigator.vibrate([15, 40, 15]);
+    toast(CARINO[Math.floor(Math.random() * CARINO.length)](patientName()));
+  },
   'quick-session'() {
     const active = state.therapies.filter((t) => t.active !== false);
     if (!active.length) return toast('Primero agrega una terapia en la pestaña Terapias');
