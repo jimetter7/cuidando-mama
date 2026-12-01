@@ -80,6 +80,7 @@ export function render() {
       </div>`)}
       ${isAdmin() ? section('Paciente', html`<div class="card li li-link" role="button" data-action="patient-edit"><span class="li-main"><b>${patientName()}</b><small>Nombre que se muestra en la app y el calendario</small></span>${ic('edit')}</div>`) : ''}
       ${isAdmin() ? dataSection() : ''}
+      ${section('Historial', html`<a class="card li li-link" href="#/historial"><span class="li-ic">${ic('clock')}</span><span class="li-main"><b>Historial de cambios</b><small>Lo que se hizo en los últimos 3 días, para deshacer algo que se apretó sin querer</small></span>${ic('chev', 'chev')}</a>`)}
       ${section('Cuenta', html`<div class="card list">
         ${demo ? html`<button class="li li-link" data-action="demo-reset"><span class="li-ic">${ic('undo')}</span><span class="li-main"><b>Reiniciar datos de ejemplo</b><small>Modo demo: los datos están solo en este dispositivo</small></span></button>`
           : html`<button class="li li-link" data-action="logout"><span class="li-ic">${ic('logout')}</span><span class="li-main"><b>Cerrar sesión</b><small>${state.user?.email}</small></span></button>`}

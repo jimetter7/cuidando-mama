@@ -26,9 +26,9 @@ service cloud.firestore {
     // Datos de cuidado: todos los miembros leen; admin/editor escriben
     match /{col}/{id} {
       allow read: if isMember() && col in ['professionals', 'medications', 'doseLogs', 'therapies', 'sessions',
-                                           'appointments', 'exams', 'logs', 'attachments', 'emergency', 'reminders', 'therapyPlans'];
+                                           'appointments', 'exams', 'logs', 'attachments', 'emergency', 'reminders', 'therapyPlans', 'history'];
       allow write: if canEdit() && col in ['professionals', 'medications', 'doseLogs', 'therapies', 'sessions',
-                                           'appointments', 'exams', 'logs', 'attachments', 'emergency', 'reminders', 'therapyPlans', 'deletions'];
+                                           'appointments', 'exams', 'logs', 'attachments', 'emergency', 'reminders', 'therapyPlans', 'history', 'deletions'];
     }
 
     // Preferencias de cada persona

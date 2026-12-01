@@ -79,6 +79,12 @@ async function main() {
     }
   } catch (e) { console.error('Error en notificaciones:', e); process.exitCode = 1; }
 
+  // Historial de cambios de la app: se guarda solo 3 días
+  try {
+    const old = await db.collection('history').where('at', '<', now - 3 * 864e5).limit(400).get();
+    if (!old.empty) { const b = db.batch(); old.docs.forEach((d) => b.delete(d.ref)); await b.commit(); log(`🧹 ${old.size} cambios antiguos del historial borrados`); }
+  } catch (e) { console.error('Error limpiando el historial:', e.message); }
+
   // =============== 2) GOOGLE CALENDAR ===============
   const upd = { lastRun: Timestamp.now() };
   try {
@@ -139,7 +145,9 @@ async function main() {
     // Borrados
     for (const d of await all('deletions')) {
       const key = `${d.col === 'appointments' ? 'appt' : 'exam'}_${d.docId}`;
-      if (map[key]) { await remove(cal, calendarId, key, map, log); changes++; }
+      // Si se recuperó con "Deshacer" (el documento volvió a existir), no se borra del calendario
+      const back = (await db.doc(`${d.col}/${d.docId}`).get()).exists;
+      if (map[key] && !back) { await remove(cal, calendarId, key, map, log); changes++; }
       await db.doc(`deletions/${d.id}`).delete();
     }
     // Terapias, retiros y recordatorios: se recalculan completos (son pocos)

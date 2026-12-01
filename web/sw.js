@@ -1,5 +1,5 @@
 /* Service worker: funciona sin conexión y muestra las notificaciones push. */
-const VERSION = 'v5';
+const VERSION = 'v6';
 const CACHE = `mama-${VERSION}`;
 const SHELL = [
   './', './index.html', './config.js', './manifest.webmanifest', './css/app.css',
@@ -8,7 +8,7 @@ const SHELL = [
   './js/domain.js', './js/attachments.js', './js/push.js', './js/charts.js',
   './js/views/home.js', './js/views/meds.js', './js/views/citas.js', './js/views/therapies.js',
   './js/views/more.js', './js/views/log.js', './js/views/pros.js', './js/views/emergency.js',
-  './js/views/users.js', './js/views/settings.js', './js/views/reminders.js', './js/views/calendar.js',
+  './js/views/users.js', './js/views/settings.js', './js/views/reminders.js', './js/views/calendar.js', './js/views/history.js',
   './icons/icon.svg', './icons/icon-192.png',
 ];
 

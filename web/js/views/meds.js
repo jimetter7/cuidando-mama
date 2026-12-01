@@ -5,6 +5,8 @@ import { formSheet } from '../forms.js';
 import { isMedActive, pickupStatus, doseLog, gcalLink, medState, medsToReview, MED_STATE } from '../domain.js';
 import { attachmentsBlock, saveFiles, deleteAttachmentsOf } from '../attachments.js';
 
+let picksOpen = false; // "Próximos retiros" parte cerrado
+
 const FORMS = ['comprimido', 'cápsula', 'gotas', 'jarabe', 'sobre', 'inyección', 'parche', 'inhalador', 'crema', 'otro'];
 
 const fields = [
@@ -112,12 +114,23 @@ export function render() {
     fab: canEdit() ? { action: 'med-new', label: 'Medicamento' } : null,
     body: html`
       ${!all.length ? html`<div class="card">${empty('pill', 'Aún no hay medicamentos', 'Agrega cada remedio con su dosis, horarios y fecha de retiro en el consultorio.', canEdit() ? html`<button class="btn primary" data-action="med-new">${ic('plus')} Agregar medicamento</button>` : '')}</div>` : ''}
-      ${picks.length ? section('Próximos retiros', html`<div class="card list">${picks.map((m) => html`
-        <div class="li">
-          <span class="li-ic c-med">${ic('box')}</span>
-          <span class="li-main"><b>${m.name}</b><small>${fmt(m.nextPickupDate)} · ${m.pickupPlace || 'Sin lugar'}</small>${m.importantNote ? html`<small class="warn-txt">${ic('alert')} ${m.importantNote}</small>` : ''}<span class="mt-xs">${pickupBadge(m)}</span></span>
-          ${canEdit() ? html`<button class="btn sm soft" data-action="med-picked" data-id="${m.id}">Retirado</button>` : ''}
-        </div>`)}</div>`) : ''}
+      ${picks.length ? (() => {
+        const first = picks[0];
+        const late = picks.filter((m) => pickupStatus(m)?.days < 0).length;
+        const notes = picks.filter((m) => m.importantNote).length;
+        return html`<div class="card fold ${picksOpen ? 'open' : ''}">
+          <button class="fold-head" data-action="picks-toggle" aria-expanded="${picksOpen ? 'true' : 'false'}">
+            <span class="li-ic c-med">${ic('box')}</span>
+            <span class="li-main"><b>Próximos retiros (${picks.length})</b><small>${late ? `${late} atrasado${late > 1 ? 's' : ''} · ` : ''}El más cercano: ${fmt(first.nextPickupDate)} (${rel(first.nextPickupDate)})${notes ? ` · ⚠️ ${notes} con nota` : ''}</small></span>
+            ${ic('chev', 'chev fold-chev')}
+          </button>
+          ${picksOpen ? html`<div class="list">${picks.map((m) => html`
+            <div class="li">
+              <span class="li-main"><b>${m.name}</b><small>${fmt(m.nextPickupDate)} · ${m.pickupPlace || 'Sin lugar'}</small>${m.importantNote ? html`<small class="warn-txt">${ic('alert')} ${m.importantNote}</small>` : ''}<span class="mt-xs">${pickupBadge(m)}</span></span>
+              ${canEdit() ? html`<button class="btn sm ghost" data-action="med-picked" data-id="${m.id}">${ic('check')} Retirado</button>` : ''}
+            </div>`)}</div>` : ''}
+        </div>`;
+      })() : ''}
       ${review.length ? section(`Por revisar con el profesional (${review.length})`, html`<p class="muted small pad">Se cumplió el tiempo indicado. Pregunta si se siguen dando y márcalo.</p><div class="stack">${review.map(reviewCard)}</div>`) : ''}
       ${active.length ? section(`En tratamiento (${active.length})`, html`<div class="stack">${active.map(medCard)}</div>`) : ''}
       ${inactive.length ? html`<details class="more-block"><summary>Suspendidos o terminados (${inactive.length})</summary><div class="stack">${inactive.map(medCard)}</div></details>` : ''}
@@ -180,11 +193,14 @@ registerActions({
     await db.update('medications', m.id, { status: 'suspendido', active: false, statusSince: m.endDate && m.endDate < today() ? addDays(m.endDate, 1) : today() });
     toast(`${m.name}: suspendido`, { undo: () => db.update('medications', m.id, prev) });
   },
+  'picks-toggle'() { picksOpen = !picksOpen; window.dispatchEvent(new Event('rerender')); },
   async 'med-picked'(el) {
     const m = byId('medications', el.dataset.id);
     const t = today();
     const next = m.pickupEveryDays ? addDays(t, m.pickupEveryDays) : null;
-    const prev = { nextPickupDate: m.nextPickupDate || null, pickups: m.pickups || [] };
+    // Se confirma antes, para no marcarlo sin querer
+    if (!(await confirmSheet({ title: `¿Se retiró ${m.name}?`, message: `Se anota como retirado hoy${next ? ` y el próximo retiro pasa al ${fmt(next, { long: true })}` : ''}.`, ok: 'Sí, se retiró' }))) return;
+    const prev = { nextPickupDate: m.nextPickupDate || null, lastPickupDate: m.lastPickupDate || null, pickups: m.pickups || [] };
     await db.update('medications', m.id, { nextPickupDate: next, lastPickupDate: t, pickups: [...(m.pickups || []), { date: t, by: state.user?.name || '' }].slice(-24) });
     toast(next ? `Retirado. Próximo: ${fmt(next)}` : 'Retiro registrado', { undo: () => db.update('medications', m.id, prev) });
     if (!next) editMed({ ...m, nextPickupDate: '' });

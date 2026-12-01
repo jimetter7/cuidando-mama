@@ -303,9 +303,6 @@ export function alerts() {
   const rems = (state.reminders || []).map((r) => ({ r, s: remStatus(r) }));
   const lateR = rems.filter((x) => x.s.key === 'late');
   if (lateR.length) out.push({ level: 'danger', icon: 'bell', title: lateR.length === 1 ? `Atrasado: ${remTitle(lateR[0].r)}` : `${lateR.length} recordatorios atrasados`, text: lateR.length === 1 ? `Era para el ${fmt(remDate(lateR[0].r))}. Márcalo como hecho o cambia la fecha.` : lateR.map((x) => remTitle(x.r)).join(', '), href: lateR.length === 1 ? `#/recordatorio/${lateR[0].r.id}` : '#/recordatorios' });
-  for (const { r, s } of rems.filter((x) => x.s.key === 'soon').sort((a, b) => a.s.days - b.s.days).slice(0, 3)) {
-    out.push({ level: 'warn', icon: remType(r).icon, title: r.type === 'licencia' ? `${remTitle(r)}: termina ${s.label.toLowerCase()}` : `${s.label}: ${remTitle(r)}`, text: [remType(r).label, r.time, r.notes].filter(Boolean).join(' · '), href: `#/recordatorio/${r.id}` });
-  }
   // Dosis de hoy que ya pasaron hace más de 1 hora y no se marcaron
   const now = toMin(nowTime());
   const missed = [];
@@ -341,3 +338,14 @@ export function relatedOf(proId) {
   };
 }
 export { byId };
+
+// ---------- Licencias en curso (para "Hoy": qué día de la licencia vamos) ----------
+export function activeLicenses(date = today()) {
+  return (state.reminders || [])
+    .filter((r) => r.type === 'licencia' && r.startDate && licenseEnd(r) && r.startDate <= date && licenseEnd(r) >= date)
+    .map((r) => ({ r, day: diffDays(r.startDate, date) + 1, total: Number(r.days), left: diffDays(date, licenseEnd(r)), end: licenseEnd(r) }));
+}
+/** Recordatorios pendientes, los más urgentes primero (atrasados, luego por fecha; sin fecha al final). */
+export function pendingReminders() {
+  return (state.reminders || []).filter((r) => !r.done).sort((a, b) => (remDate(a) || '9999').localeCompare(remDate(b) || '9999'));
+}
