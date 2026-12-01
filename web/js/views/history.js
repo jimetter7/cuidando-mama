@@ -13,7 +13,7 @@ const FIELD = {
   status: 'estado', date: 'fecha', time: 'hora', start: 'hora', end: 'hora de término', notes: 'notas', importantNote: 'nota importante',
   endDate: 'fecha de término', startDate: 'fecha de inicio', place: 'lugar', professionalId: 'profesional', paid: 'pago', done: 'hecho',
   title: 'título', type: 'tipo', days: 'días', active: 'activo', scheduledDate: 'fecha del examen', results: 'resultado', outcome: 'indicaciones',
-  dueBy: 'plazo', cycleDay: 'inicio del ciclo de pago', phone: 'teléfono', kind: 'tipo de contacto', category: 'grupo',
+  dueBy: 'plazo', cycleDay: 'inicio del ciclo de pago', cycleDays: 'duración del ciclo', cycleStart: 'inicio del ciclo', cycleMode: 'tipo de ciclo', phone: 'teléfono', kind: 'tipo de contacto', category: 'grupo',
   specialty: 'especialidad', label: 'nombre', fee: 'valor', slots: 'horario', role: 'permiso', patientName: 'nombre de la paciente', calendar: 'calendario', patientFullName: 'nombre', patientPhoto: 'foto', showHome: 'mostrar en Hoy', remind: 'aviso',
 };
 const SESSION = { realizada: 'realizada', programada: 'agendada', cancelada: 'cancelada', ausente: 'no vino', sinterapia: '"no le tocaba"' };

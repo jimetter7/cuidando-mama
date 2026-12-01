@@ -2,7 +2,7 @@ import { html, ic, registerActions, toast, empty, section, confirmSheet, go, pho
 import { state, db, canEdit, proName, pro, byId, patientName } from '../store.js';
 import { today, fmt, monthKey, monthLabel, DAYS_SHORT, nowTime, toMin, dayLabel, addDays } from '../dates.js';
 import { formSheet } from '../forms.js';
-import { sessionsOf, therapyOn, SESSION_STATUS, therapyTitle, therapyWho, normType, planOf, planItems, planOn, planSkipId, pendingPlanDays, daysText, cycleOf, cycleLabel, cyclesOf, cycleDayOf, visitSummary, isPaidTherapy, sessFee } from '../domain.js';
+import { sessionsOf, therapyOn, SESSION_STATUS, therapyTitle, therapyWho, normType, planOf, planItems, planOn, planSkipId, pendingPlanDays, daysText, cycleOf, cycleLabel, cyclesOf, isCalendarMonth, cycleText, visitSummary, isPaidTherapy, sessFee } from '../domain.js';
 
 const TYPES = ['Kinesiología', 'Fonoaudiología', 'Terapia ocupacional', 'Psicología', 'Enfermería', 'Masoterapia', 'Cuidadora'];
 
@@ -14,7 +14,11 @@ const fields = [
   { name: 'modality', label: 'Dónde', type: 'chips', default: 'casa', options: [{ value: 'casa', label: 'En casa' }, { value: 'centro', label: 'En un centro' }] },
   { name: 'place', label: 'Dirección del centro', showIf: (v) => v.modality === 'centro' },
   { name: 'fee', label: 'Valor por visita (si la pagan ustedes)', type: 'number', min: 0, inputmode: 'numeric', placeholder: 'Ej. 30000', half: true },
-  { name: 'cycleDay', label: 'El ciclo de pago empieza el día', type: 'number', min: 1, max: 31, inputmode: 'numeric', placeholder: '1', half: true, hint: 'Ej. si les pagan del 15 al 14, pon 15.', showIf: (v) => Number(v.fee) > 0 },
+  { name: 'cycleMode', label: 'Ciclo de contratación (cada cuánto se paga)', type: 'chips', default: 'mes', required: true, showIf: (v) => Number(v.fee) > 0,
+    options: [{ value: 'mes', label: 'Cada mes' }, { value: 'dias', label: 'Cada cierta cantidad de días' }] },
+  { name: 'cycleDay', label: 'Empieza el día del mes', type: 'number', min: 1, max: 31, inputmode: 'numeric', placeholder: '1', hint: 'Ej. si les pagan del 15 al 14 del mes siguiente, pon 15.', showIf: (v) => Number(v.fee) > 0 && v.cycleMode !== 'dias' },
+  { name: 'cycleDays', label: 'Dura (días)', type: 'number', min: 1, max: 366, inputmode: 'numeric', placeholder: 'Ej. 30', required: true, half: true, showIf: (v) => Number(v.fee) > 0 && v.cycleMode === 'dias' },
+  { name: 'cycleStart', label: 'Empezó el', type: 'date', required: true, half: true, default: () => today(), hint: 'Primer día de un ciclo. Ej. 30 días desde el 15 nov: 15 nov–14 dic, 15 dic–13 ene…', showIf: (v) => Number(v.fee) > 0 && v.cycleMode === 'dias' },
   { name: 'startDate', label: 'Desde', type: 'date', half: true, default: () => today() },
   { name: 'endDate', label: 'Hasta', type: 'date', half: true },
   { name: 'goals', label: 'Objetivos / indicaciones', type: 'textarea', rows: 2, placeholder: 'Ej. Marcha con bastón, fortalecer brazo derecho' },
@@ -166,9 +170,9 @@ const schedText = (t) => {
 };
 
 /** "este mes" si el ciclo es el mes calendario; si no, "este ciclo". */
-export const cycleWord = (t) => (cycleDayOf(t) === 1 ? 'este mes' : 'este ciclo');
+export const cycleWord = (t) => (isCalendarMonth(t) ? 'este mes' : 'este ciclo');
 /** Nombre de un ciclo: "Diciembre 2026" si va del 1 a fin de mes, o "15 nov – 14 dic". */
-export const cycleName = (t, c) => (cycleDayOf(t) === 1 ? monthLabel(monthKey(c.start)) : cycleLabel(c));
+export const cycleName = (t, c) => (isCalendarMonth(t) ? monthLabel(monthKey(c.start)) : cycleLabel(c));
 
 function therapyCard(t) {
   const p = pro(t.professionalId);
@@ -260,7 +264,7 @@ export function renderDetail({ id }) {
       </div>
       ${paid ? html`<div class="card kv">
         <div><span>Valor por visita</span><b>${money(t.fee)}</b></div>
-        <div><span>Ciclo de pago</span><b>${cycleDayOf(t) === 1 ? 'Mes calendario (del 1 a fin de mes)' : `Del ${cycleDayOf(t)} de cada mes al ${cycleDayOf(t) - 1} del siguiente`}</b></div>
+        <div><span>Ciclo de pago</span><b>${cycleText(t)}</b></div>
         <div><span>Ciclo actual</span><b>${cycleLabel(cycleOf(t))}</b></div>
         <div><span>Por pagar</span><b class="${owedAll ? 'warn-text' : ''}">${owedAll ? money(owedAll) : 'Nada, todo pagado'}</b></div>
       </div>` : canEdit() ? html`<p class="muted small">¿Es particular? Anota el valor por visita (botón editar) y la app suma lo que se le debe en cada ciclo de pago.</p>` : ''}

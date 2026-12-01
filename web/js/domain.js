@@ -363,8 +363,23 @@ export function pendingReminders() {
 const pad2 = (n) => String(n).padStart(2, '0');
 const cycleStartIn = (y, m, D) => `${y}-${pad2(m)}-${pad2(Math.min(D, new Date(y, m, 0).getDate()))}`;
 export const cycleDayOf = (t) => Math.min(Math.max(Math.round(Number(t?.cycleDay)) || 1, 1), 31);
-/** Ciclo de pago que contiene la fecha. Si el ciclo empieza el 15, va del 15 al 14 del mes siguiente. */
+/** Ciclo por cantidad de días (ej. cada 30 días desde el 15 nov), en vez de mensual. */
+export const cycleByDays = (t) => t?.cycleMode === 'dias' && Math.round(Number(t.cycleDays)) > 0 && !!t.cycleStart;
+/** El ciclo es el mes calendario (del 1 a fin de mes). */
+export const isCalendarMonth = (t) => !cycleByDays(t) && cycleDayOf(t) === 1;
+/** Cómo se describe el ciclo de pago de una terapeuta. */
+export function cycleText(t) {
+  if (cycleByDays(t)) return `Cada ${Math.round(Number(t.cycleDays))} días, contando desde el ${fmt(t.cycleStart, { weekday: false, year: true })}`;
+  const D = cycleDayOf(t);
+  return D === 1 ? 'Mensual, del 1 a fin de mes' : `Mensual, del ${D} de cada mes al ${D - 1} del siguiente`;
+}
+/** Ciclo de pago que contiene la fecha. Mensual (ej. del 15 al 14) o cada N días desde una fecha. */
 export function cycleOf(t, date = today()) {
+  if (cycleByDays(t)) {
+    const n = Math.round(Number(t.cycleDays));
+    const start = addDays(t.cycleStart, Math.floor(diffDays(t.cycleStart, date) / n) * n);
+    return { start, end: addDays(start, n - 1) };
+  }
   const D = cycleDayOf(t);
   const [y, m] = date.split('-').map(Number);
   let [sy, sm] = [y, m];

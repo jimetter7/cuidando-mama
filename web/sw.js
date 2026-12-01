@@ -1,5 +1,5 @@
 /* Service worker: funciona sin conexión y muestra las notificaciones push. */
-const VERSION = 'v9';
+const VERSION = 'v10';
 const CACHE = `mama-${VERSION}`;
 const SHELL = [
   './', './index.html', './config.js', './manifest.webmanifest', './css/app.css',
