@@ -18,7 +18,7 @@ export function payCard(t, { link = true } = {}) {
     <div class="row-between">
       <a class="row" href="#/terapia/${t.id}"><span class="avatar c-ther">${initials(therapyWho(t) || t.type)}</span>
         <div><h3>${therapyWho(t) || t.type}</h3><p class="muted small">${t.type} · ${money(t.fee)} por visita</p></div></a>
-      ${canEdit() ? html`<button class="icon-btn sm" data-action="ther-edit" data-id="${t.id}" aria-label="Editar contratación">${ic('edit')}</button>` : ''}
+      ${canEdit() ? html`<span class="row"><button class="chip-btn" data-action="ther-periods" data-id="${t.id}">${ic('calendar')} Ciclos</button><button class="icon-btn sm" data-action="ther-edit" data-id="${t.id}" aria-label="Editar contratación">${ic('edit')}</button></span>` : ''}
     </div>
     <p class="small muted mt">Ciclo ${cycleWord(t) === 'este mes' ? 'del mes' : 'actual'}: <b>${cycleLabel(cur)}</b></p>
     <div class="month-sum four">

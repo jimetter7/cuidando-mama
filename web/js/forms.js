@@ -2,6 +2,7 @@
 import { html, raw, esc, ic, openSheet, toast } from './ui.js';
 import { state, db } from './store.js';
 import { DAYS_SHORT } from './dates.js';
+import { pickPeriods, periodsSummary } from './periods.js';
 
 const DAY_OPTS = [1, 2, 3, 4, 5, 6, 0];
 let uid = 0;
@@ -65,6 +66,12 @@ function control(f, v) {
         ${DAY_OPTS.map((d) => html`<button type="button" class="wd ${sel.has(d) ? 'on' : ''}" data-wd="${d}" aria-pressed="${sel.has(d) ? 'true' : 'false'}">${DAYS_SHORT[d]}</button>`)}
       </div>`;
     }
+    case 'periods':
+      return html`<div class="periods-field" data-periods="${f.name}">
+        <input type="hidden" name="${f.name}" value="${JSON.stringify(v || [])}" />
+        <div class="periods-sum">${periodsSummary(v || [])}</div>
+        <button type="button" class="btn soft" data-pick-periods>${ic('calendar')} Elegir en el calendario</button>
+      </div>`;
     case 'files':
       return html`<div class="files" data-files="${f.name}">
         <div class="thumbs"></div>
@@ -87,6 +94,7 @@ const slotRow = (s = { day: 1, start: '', end: '' }) => html`<div class="mrow sl
 export function renderFields(fields, values = {}) {
   return html`${fields.map((f) => {
     if (f.type === 'heading') return html`<h3 class="form-h" data-field="${f.name || ''}">${f.label}</h3>`;
+    if (f.type === 'note') return html`<p class="form-note" data-field="${f.name || ''}">${ic('info')} <span>${f.label}</span></p>`;
     const v = values[f.name] ?? (typeof f.default === 'function' ? f.default() : f.default);
     return html`<div class="field ${f.half ? 'half' : ''}" data-field="${f.name}">
       ${f.type !== 'toggle' ? html`<label>${f.label}${f.required ? html`<span class="req">*</span>` : ''}</label>` : ''}
@@ -122,6 +130,17 @@ export function mountForm(form, fields) {
       btn.insertAdjacentHTML('beforebegin', slotRow(s).s);
     }
     if (e.target.closest('[data-del-row]')) e.target.closest('.mrow').remove();
+    const pp = e.target.closest('[data-pick-periods]');
+    if (pp) {
+      const box = pp.closest('[data-periods]');
+      const input = box.querySelector('input');
+      pickPeriods({ periods: JSON.parse(input.value || '[]'), title: byName[box.dataset.periods]?.label }).then((list) => {
+        if (!list) return;
+        input.value = JSON.stringify(list);
+        box.querySelector('.periods-sum').innerHTML = periodsSummary(list).s;
+        refresh();
+      });
+    }
     const rm = e.target.closest('[data-rm-file]');
     if (rm) { const box = rm.closest('[data-files]'); staged[box.dataset.files].splice(Number(rm.dataset.rmFile), 1); drawThumbs(box); }
   });
@@ -146,11 +165,12 @@ export function mountForm(form, fields) {
     const fd = new FormData(form);
     const out = {};
     for (const f of fields) {
-      if (!f.name || f.type === 'heading') continue;
+      if (!f.name || f.type === 'heading' || f.type === 'note') continue;
       if (f.type === 'toggle') out[f.name] = !!form.querySelector(`[name="${f.name}"]`)?.checked;
       else if (f.type === 'times') out[f.name] = [...form.querySelectorAll(`[data-times="${f.name}"] input`)].map((i) => i.value).filter(Boolean).sort();
       else if (f.type === 'slots') out[f.name] = [...form.querySelectorAll(`[data-slots="${f.name}"] .mrow`)].map((r) => { const [a, b] = r.querySelectorAll('input'); return { day: Number(r.querySelector('select').value), start: a.value, end: b.value }; }).filter((s) => s.start);
       else if (f.type === 'files') out[f.name] = staged[f.name] || [];
+      else if (f.type === 'periods') { try { out[f.name] = JSON.parse(form.querySelector(`[name="${f.name}"]`)?.value || '[]'); } catch { out[f.name] = []; } }
       else if (f.type === 'weekdays') out[f.name] = [...form.querySelectorAll(`[data-weekdays="${f.name}"] .wd.on`)].map((b) => Number(b.dataset.wd));
       else if (f.type === 'number') { const v = fd.get(f.name); out[f.name] = v === '' || v == null ? null : Number(v); }
       else if (f.type === 'pro') {

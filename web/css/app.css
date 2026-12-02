@@ -717,3 +717,35 @@ button.pt-photo:active { transform: scale(.93) rotate(-4deg); }
 .call-btns { display: flex; gap: 6px; flex: none; }
 .call-btns .icon-btn { background: var(--surface-2); }
 .call-btns .call { background: var(--primary); color: var(--on-primary); }
+
+/* Selector de intervalos (ciclos de pago) */
+.pk-bar { display: flex; align-items: center; justify-content: space-between; margin: 8px 0 4px; }
+.pk-bar b { font-size: 17px; }
+.pk-head, .pk-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.pk-head span { text-align: center; font-size: 12px; font-weight: 800; color: var(--muted); text-transform: uppercase; padding: 4px 0; }
+.pk-grid { row-gap: 4px; }
+.pk-day { --pc: var(--primary); --ps: var(--primary-soft); height: 42px; border: 0; background: none; font: inherit; font-weight: 700; font-size: 15px; color: inherit; cursor: pointer; border-radius: 0; }
+.pk-day.other { opacity: .4; }
+.pk-day.today { text-decoration: underline 2px; text-underline-offset: 4px; }
+.pk-day.in { background: var(--ps); color: var(--pc); }
+.pk-day.p1 { --pc: var(--warn); --ps: var(--warn-soft); }
+.pk-day.auto { background: repeating-linear-gradient(135deg, var(--surface-2) 0 6px, transparent 6px 10px); color: var(--muted); }
+.pk-day.ps { border-top-left-radius: 14px; border-bottom-left-radius: 14px; }
+.pk-day.pe { border-top-right-radius: 14px; border-bottom-right-radius: 14px; }
+.pk-day.in.ps, .pk-day.in.pe { background: var(--pc); color: var(--on-primary); }
+.pk-day.pending { background: var(--primary); color: var(--on-primary); border-radius: 14px; box-shadow: 0 0 0 3px var(--primary-soft); }
+.pk-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 10px 0 4px; font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.pk-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.pk-legend i, .pk-item i { width: 14px; height: 14px; border-radius: 4px; background: var(--primary); flex: none; }
+.pk-legend i.auto { background: repeating-linear-gradient(135deg, var(--line) 0 3px, transparent 3px 6px); border: 1px solid var(--line); }
+.pk-item i.p1 { background: var(--warn); }
+.pk-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.pk-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; background: var(--surface-2); }
+.pk-item span { flex: 1; display: flex; flex-direction: column; }
+.pk-item small { color: var(--muted); }
+.period-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.period-chip { font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); }
+.period-chip.p1 { background: var(--warn-soft); color: var(--warn); }
+.period-chip small { font-weight: 600; opacity: .8; }
+.form-note { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0 -2px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); color: var(--muted); font-size: 13.5px; line-height: 1.4; width: 100%; }
+.form-note .ic { width: 18px; height: 18px; flex: none; margin-top: 1px; color: var(--primary); }

@@ -365,16 +365,50 @@ const cycleStartIn = (y, m, D) => `${y}-${pad2(m)}-${pad2(Math.min(D, new Date(y
 export const cycleDayOf = (t) => Math.min(Math.max(Math.round(Number(t?.cycleDay)) || 1, 1), 31);
 /** Ciclo por cantidad de días (ej. cada 30 días desde el 15 nov), en vez de mensual. */
 export const cycleByDays = (t) => t?.cycleMode === 'dias' && Math.round(Number(t.cycleDays)) > 0 && !!t.cycleStart;
+/** Intervalos de pago elegidos a mano en el calendario (pueden tener largos distintos). */
+export const cleanPeriods = (list) => (Array.isArray(list) ? list : []).filter((p) => p && p.start && p.end && p.start <= p.end).sort((a, b) => a.start.localeCompare(b.start));
+export const cycleManual = (t) => t?.cycleMode === 'manual' && cleanPeriods(t.periods).length > 0;
+const spanDays = (p) => diffDays(p.start, p.end) + 1;
+/**
+ * Ciclo que contiene la fecha según los intervalos elegidos. Fuera de ellos:
+ * antes del primero y después del último se repite el largo del intervalo más cercano;
+ * entre dos intervalos, el espacio que queda es su propio ciclo.
+ * Devuelve { start, end, idx } (idx = número del intervalo elegido, o -1 si es calculado).
+ */
+export function periodCycle(list, date) {
+  const P = cleanPeriods(list);
+  if (!P.length) return null;
+  const i = P.findIndex((p) => p.start <= date && p.end >= date);
+  if (i >= 0) return { start: P[i].start, end: P[i].end, idx: i };
+  const first = P[0], last = P[P.length - 1];
+  if (date < first.start) {
+    const n = spanDays(first), k = Math.ceil(diffDays(date, first.start) / n);
+    const start = addDays(first.start, -k * n);
+    return { start, end: addDays(start, n - 1), idx: -1 };
+  }
+  if (date > last.end) {
+    const n = spanDays(last), from = addDays(last.end, 1);
+    const start = addDays(from, Math.floor(diffDays(from, date) / n) * n);
+    return { start, end: addDays(start, n - 1), idx: -1 };
+  }
+  const j = P.findIndex((p) => p.start > date); // hueco entre P[j-1] y P[j]
+  return { start: addDays(P[j - 1].end, 1), end: addDays(P[j].start, -1), idx: -1 };
+}
 /** El ciclo es el mes calendario (del 1 a fin de mes). */
-export const isCalendarMonth = (t) => !cycleByDays(t) && cycleDayOf(t) === 1;
+export const isCalendarMonth = (t) => !cycleByDays(t) && !cycleManual(t) && cycleDayOf(t) === 1;
 /** Cómo se describe el ciclo de pago de una terapeuta. */
 export function cycleText(t) {
+  if (cycleManual(t)) {
+    const P = cleanPeriods(t.periods), last = P[P.length - 1];
+    return `${P.length === 1 ? '1 intervalo elegido' : `${P.length} intervalos elegidos`} en el calendario; después del ${fmt(last.end, { weekday: false })} sigue cada ${spanDays(last)} días`;
+  }
   if (cycleByDays(t)) return `Cada ${Math.round(Number(t.cycleDays))} días, contando desde el ${fmt(t.cycleStart, { weekday: false, year: true })}`;
   const D = cycleDayOf(t);
   return D === 1 ? 'Mensual, del 1 a fin de mes' : `Mensual, del ${D} de cada mes al ${D - 1} del siguiente`;
 }
 /** Ciclo de pago que contiene la fecha. Mensual (ej. del 15 al 14) o cada N días desde una fecha. */
 export function cycleOf(t, date = today()) {
+  if (cycleManual(t)) { const c = periodCycle(t.periods, date); return { start: c.start, end: c.end }; }
   if (cycleByDays(t)) {
     const n = Math.round(Number(t.cycleDays));
     const start = addDays(t.cycleStart, Math.floor(diffDays(t.cycleStart, date) / n) * n);
